@@ -5,6 +5,25 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <thread>
+
+namespace {
+
+template <typename Predicate>
+bool WaitUntil(Predicate &&predicate, std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (predicate()) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return predicate();
+}
+
+} // namespace
+
 struct TestTransportManager : public basis::core::transport::TransportManager {
   TestTransportManager() : TransportManager(nullptr) {
     // Ensure we actually test the coordinator and not just transport manager
@@ -36,10 +55,6 @@ TEST(TestCoordinator, BasicTest) {
 
   connector->SendTransportManagerInfo(sent_info);
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-
-  coordinator.Update();
-
   using Serializer = basis::SerializationHandler<basis::core::transport::proto::TransportManagerInfo>::type;
   // Dump a few schemas
   std::vector<basis::core::serialization::MessageSchema> schemas = {
@@ -47,35 +62,33 @@ TEST(TestCoordinator, BasicTest) {
       Serializer::DumpSchema<basis::core::transport::proto::MessageSchema>()};
 
   connector->SendSchemas(schemas);
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  coordinator.Update();
-
-  ASSERT_EQ(coordinator.GetKnownSchemas().size(), 2);
+  ASSERT_TRUE(WaitUntil([&]() {
+    coordinator.Update();
+    return coordinator.GetKnownSchemas().size() == 2;
+  }));
 
   std::string proto = Serializer::SERIALIZER_ID;
   std::array<std::string, 3> invalids = {proto + ":foo", proto + ":bar", proto + ":baz"};
 
   connector->RequestSchemas(invalids);
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  coordinator.Update();
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  connector->Update();
-
-  ASSERT_EQ(connector->errors_from_coordinator.size(), 1);
+  ASSERT_TRUE(WaitUntil([&]() {
+    coordinator.Update();
+    connector->Update();
+    return connector->errors_from_coordinator.size() == 1;
+  }));
 
   connector->errors_from_coordinator.clear();
 
   std::string request = proto + ":" + schemas[0].name;
   connector->RequestSchemas({&request, 1});
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  coordinator.Update();
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  ASSERT_TRUE(WaitUntil([&]() {
+    coordinator.Update();
+    connector->Update();
+    return connector->TryGetSchema(request) != nullptr;
+  }));
 
-  connector->Update();
-  spdlog::error("{}", connector->errors_from_coordinator[0]);
-  ASSERT_EQ(connector->errors_from_coordinator.size(), 0);
-
-  ASSERT_NE(connector->TryGetSchema(request), nullptr);
+  ASSERT_TRUE(connector->errors_from_coordinator.empty())
+      << "Unexpected coordinator error: " << connector->errors_from_coordinator.front();
 }
 
 // todo: explicitly check that connector and coordinator can consume multiple messages at once
@@ -88,11 +101,10 @@ struct TestRawStruct {
 
 TEST(TestCoordinator, TestPubSubOrder) {
   using namespace basis::core::threading;
-
   using namespace basis::core::networking;
   using namespace basis::core::transport;
-
   using namespace basis::plugins::transport;
+
   basis::core::threading::ThreadPool work_thread_pool(4);
   basis::core::transport::Coordinator coordinator = *basis::core::transport::Coordinator::Create();
 
@@ -100,72 +112,65 @@ TEST(TestCoordinator, TestPubSubOrder) {
   TestTransportManager transport_manager;
   transport_manager.RegisterTransport("net_tcp", std::make_unique<TcpTransport>());
 
-  auto update = [&](int expected_publishers) {
-    // local to transport manager
-    {
-      // let the transport manager gather any new publishers
-      transport_manager.Update();
-      auto info = transport_manager.GetTransportManagerInfo();
-      ASSERT_EQ(expected_publishers, info.publishers_size());
-      // send it off to the coordinator
-      connector->SendTransportManagerInfo(std::move(info));
-      // give the TCP stack time to work
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  auto count_network_publishers = [](const proto::NetworkInfo &network_info) {
+    int total = 0;
+    for (const auto &[topic, pubs] : network_info.publishers_by_topic()) {
+      total += pubs.publishers_size();
     }
-
-    {
-      // let the coordinator process any new publishers, send out updates
-      coordinator.Update();
-      // give the TCP stack time to work
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-
-    // local to transport manager
-    {
-      // Let the connector pull the data back from coordinator
-      connector->Update();
-      //
-      if (connector->GetLastNetworkInfo()) {
-        transport_manager.HandleNetworkInfo(*connector->GetLastNetworkInfo());
-      }
-
-      transport_manager.Update();
-    }
+    return total;
   };
 
+  auto sync_with_coordinator = [&](int expected_publishers) {
+    transport_manager.Update();
+    auto info = transport_manager.GetTransportManagerInfo();
+    ASSERT_EQ(expected_publishers, info.publishers_size());
+    connector->SendTransportManagerInfo(std::move(info));
+
+    ASSERT_TRUE(WaitUntil([&]() {
+      coordinator.Update();
+      connector->Update();
+      if (connector->GetLastNetworkInfo()) {
+        transport_manager.HandleNetworkInfo(*connector->GetLastNetworkInfo());
+        transport_manager.Update();
+        return count_network_publishers(*connector->GetLastNetworkInfo()) == expected_publishers;
+      }
+      return false;
+    }));
+  };
 
   std::atomic<int> callback_times{0};
-  TypeErasedSubscriberCallback callback = std::function([&]([[maybe_unused]] std::shared_ptr<MessagePacket> raw_msg) {
-    callback_times++;
-  });
+  TypeErasedSubscriberCallback callback =
+      std::function([&]([[maybe_unused]] std::shared_ptr<MessagePacket> raw_msg) { callback_times++; });
 
-  update(0);
+  sync_with_coordinator(0);
   {
+    auto prev_sub = transport_manager.SubscribeRaw("test_struct", callback, &work_thread_pool, nullptr, {});
 
-    auto prev_sub =
-        transport_manager.SubscribeRaw("test_struct", callback, &work_thread_pool, nullptr, {});
-
-    update(0);
+    sync_with_coordinator(0);
     auto test_publisher =
         transport_manager.Advertise<TestRawStruct, basis::core::serialization::RawSerializer>("test_struct");
 
-    update(1);
-
-    ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
+    sync_with_coordinator(1);
+    ASSERT_TRUE(WaitUntil([&]() {
+      transport_manager.Update();
+      return test_publisher->GetTransportSubscriberCount() == 1;
+    }));
 
     {
-      auto after_sub =
-          transport_manager.SubscribeRaw("test_struct", callback, &work_thread_pool, nullptr, {});
-      update(1);
-      ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 2);
+      auto after_sub = transport_manager.SubscribeRaw("test_struct", callback, &work_thread_pool, nullptr, {});
+      sync_with_coordinator(1);
+      ASSERT_TRUE(WaitUntil([&]() {
+        transport_manager.Update();
+        return test_publisher->GetTransportSubscriberCount() == 2;
+      }));
+
       auto send_msg = std::make_shared<const TestRawStruct>();
       test_publisher->Publish(send_msg);
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      ASSERT_EQ(callback_times, 2);
+      ASSERT_TRUE(WaitUntil([&]() { return callback_times.load() == 2; }));
     }
-    update(1);
+    sync_with_coordinator(1);
   }
 
   // Update and check that we forgot about the publisher
-  update(0);
+  sync_with_coordinator(0);
 }

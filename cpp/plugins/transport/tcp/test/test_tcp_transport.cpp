@@ -188,14 +188,13 @@ TEST_F(TestTcpTransport, TestWithManager) {
 
   std::atomic<int> raw_callback_times{0};
   TypeErasedSubscriberCallback raw_callback = [&]([[maybe_unused]] std::shared_ptr<MessagePacket> packet) {
-    //TestStruct *t = (TestStruct *)packet->GetPayload().data();
-    //spdlog::warn("Got a raw TestStruct {{ {} {} {} }}", t->foo, t->bar, t->baz);
-    //ASSERT_EQ(*t, *send_msg);
+    // TestStruct *t = (TestStruct *)packet->GetPayload().data();
+    // spdlog::warn("Got a raw TestStruct {{ {} {} {} }}", t->foo, t->bar, t->baz);
+    // ASSERT_EQ(*t, *send_msg);
     raw_callback_times++;
   };
 
-  auto test_publisher =
-      transport_manager.Advertise<TestProtoStruct>("test_struct");
+  auto test_publisher = transport_manager.Advertise<TestProtoStruct>("test_struct");
   ASSERT_NE(test_publisher, nullptr);
 
   uint16_t port = 0;
@@ -220,12 +219,12 @@ TEST_F(TestTcpTransport, TestWithManager) {
 
   // TODO: reenable these
   // Ensure we didn't accidentally invoke the inproc transport
-  //ASSERT_NE((TestStruct *)recv_msg->GetPayload().data(), send_msg.get());
+  // ASSERT_NE((TestStruct *)recv_msg->GetPayload().data(), send_msg.get());
 
   // Ensure we got what we sent
-  //ASSERT_EQ(recv_msg->GetPayload().size(), sizeof(TestProtoStruct));
-  //ASSERT_EQ(memcmp(recv_msg->GetPayload().data(), send_msg.get(), sizeof(TestProtoStruct)), 0);
-  //ASSERT_EQ(memcmp(recv_msg->GetPayload().data(), send_msg.get(), sizeof(TestProtoStruct)), 0);
+  // ASSERT_EQ(recv_msg->GetPayload().size(), sizeof(TestProtoStruct));
+  // ASSERT_EQ(memcmp(recv_msg->GetPayload().data(), send_msg.get(), sizeof(TestProtoStruct)), 0);
+  // ASSERT_EQ(memcmp(recv_msg->GetPayload().data(), send_msg.get(), sizeof(TestProtoStruct)), 0);
 
   auto overall_queue = std::make_shared<basis::core::containers::SubscriberOverallQueue>();
   auto output_queue = std::make_shared<basis::core::containers::SubscriberQueue>(overall_queue, 0);
@@ -235,11 +234,9 @@ TEST_F(TestTcpTransport, TestWithManager) {
   basis::core::threading::ThreadPool work_thread_pool(4);
 
   std::shared_ptr<Subscriber<TestProtoStruct>> queue_subscriber =
-      transport_manager.Subscribe<TestProtoStruct>(
-          "test_struct", callback, &work_thread_pool, output_queue);
+      transport_manager.Subscribe<TestProtoStruct>("test_struct", callback, &work_thread_pool, output_queue);
   std::shared_ptr<Subscriber<TestProtoStruct>> immediate_subscriber =
-      transport_manager.Subscribe<TestProtoStruct>("test_struct", callback,
-                                                                                         &work_thread_pool);
+      transport_manager.Subscribe<TestProtoStruct>("test_struct", callback, &work_thread_pool);
 
   std::shared_ptr<SubscriberBase> immediate_raw_subscriber =
       transport_manager.SubscribeRaw("test_struct", raw_callback, &work_thread_pool, nullptr, {});
@@ -354,24 +351,29 @@ TEST_F(TestTcpTransport, Poll) {
   auto shared_message = std::make_shared<basis::core::transport::MessagePacket>(
       basis::core::transport::MessageHeader::DataType::MESSAGE, hello.size() + 1);
   strcpy((char *)shared_message->GetMutablePayload().data(), hello.data());
-  Epoll poller;
 
   IncompleteMessagePacket incomplete;
-  auto callback = [&incomplete, &receiver, &poller, &hello](int fd, std::unique_lock<std::mutex>) {
+  std::mutex cv_mutex;
+  std::condition_variable cv;
+  int received_count = 0;
+
+  Epoll poller;
+  auto callback = [&incomplete, &receiver, &poller, &hello, &cv_mutex, &cv,
+                   &received_count](int fd, std::unique_lock<std::mutex>) {
     const std::string channel_name = "test";
     spdlog::info("Running poller callback on fd {}", fd);
 
     switch (receiver->ReceiveMessage(incomplete)) {
-
     case TcpReceiver::ReceiveStatus::DONE: {
       spdlog::debug("TcpReceiver Got full message");
       auto msg = incomplete.GetCompletedMessage();
       ASSERT_NE(msg, nullptr);
-      spdlog::info("{}", spdlog::to_hex(msg->GetPacket()));
-      spdlog::info("{}", (const char *)msg->GetPayload().data());
-      ASSERT_STREQ((const char *)msg->GetPayload().data(), hello.c_str());
-
-      // TODO: peek
+      EXPECT_STREQ((const char *)msg->GetPayload().data(), hello.c_str());
+      {
+        std::lock_guard<std::mutex> guard(cv_mutex);
+        received_count++;
+      }
+      cv.notify_one();
       break;
     }
     case TcpReceiver::ReceiveStatus::DOWNLOADING: {
@@ -379,6 +381,7 @@ TEST_F(TestTcpTransport, Poll) {
     }
     case TcpReceiver::ReceiveStatus::ERROR: {
       spdlog::error("{} bytes {} - got error {} {}", fd, incomplete.GetCurrentProgress(), errno, strerror(errno));
+      break;
     }
     case TcpReceiver::ReceiveStatus::DISCONNECTED: {
       spdlog::error("Disconnecting from channel {}", channel_name);
@@ -390,19 +393,23 @@ TEST_F(TestTcpTransport, Poll) {
 
   ASSERT_TRUE(poller.AddFd(receiver->GetSocket().GetFd(), callback));
 
+  // Send the first message one byte at a time to exercise fragmented reads.
   std::span<const std::byte> packet = shared_message->GetPacket();
   for (size_t i = 0; i < packet.size(); i++) {
-    // todo: learn how to iterate on spans
-    spdlog::trace("Sending byte {}: {}", i, *(packet.data() + i));
-    Send(*sender, packet.data() + i, 1);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ASSERT_TRUE(Send(*sender, packet.data() + i, 1));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 
+  // Send a second full message immediately.
   sender->SendMessage(shared_message);
 
-  std::this_thread::sleep_for(std::chrono::seconds(1));
+  {
+    std::unique_lock<std::mutex> guard(cv_mutex);
+    ASSERT_TRUE(cv.wait_for(guard, std::chrono::seconds(2), [&]() { return received_count == 2; }))
+        << "Received " << received_count << " of 2 messages";
+  }
 
-  // todo: test error conditions
+  poller.RemoveFd(receiver->GetSocket().GetFd());
 }
 
 /**
@@ -415,28 +422,34 @@ TEST_F(TestTcpTransport, ThreadPool) {
   std::unique_ptr<TcpReceiver> receiver = SubscribeToPort(port);
   std::unique_ptr<TcpSender> sender = AcceptOneKnownClient(listen_socket);
 
-  const std::string hello = "Hello, World!";
+  const std::string channel_name = "test";
+  const std::string expected_msg = "Hello, World! " + channel_name;
 
   auto shared_message = std::make_shared<basis::core::transport::MessagePacket>(
-      basis::core::transport::MessageHeader::DataType::MESSAGE, hello.size() + 1);
-  strcpy((char *)shared_message->GetMutablePayload().data(), hello.data());
+      basis::core::transport::MessageHeader::DataType::MESSAGE, expected_msg.size() + 1);
+  strcpy((char *)shared_message->GetMutablePayload().data(), expected_msg.data());
 
-  Epoll poller;
-  ThreadPool thread_pool(4);
-  const std::string channel_name = "test";
   IncompleteMessagePacket incomplete;
+  std::mutex cv_mutex;
+  std::condition_variable cv;
+  int received_count = 0;
+
+  ThreadPool thread_pool(4);
+  Epoll poller;
   auto callback = [&](int fd, std::unique_lock<std::mutex> lock) {
-    thread_pool.enqueue([&, lock = std::move(lock)] {
+    thread_pool.enqueue([&, fd, lock = std::move(lock)] {
       spdlog::info("Running poller callback");
       switch (receiver->ReceiveMessage(incomplete)) {
-
       case TcpReceiver::ReceiveStatus::DONE: {
         spdlog::debug("TcpReceiver Got full message");
         auto msg = incomplete.GetCompletedMessage();
-        std::string expected_msg = "Hello, World! ";
-        expected_msg += channel_name;
-        ASSERT_STREQ((char *)msg->GetPayload().data(), expected_msg.c_str());
-        // TODO: peek
+        ASSERT_NE(msg, nullptr);
+        EXPECT_STREQ((const char *)msg->GetPayload().data(), expected_msg.c_str());
+        {
+          std::lock_guard<std::mutex> guard(cv_mutex);
+          received_count++;
+        }
+        cv.notify_one();
         break;
       }
       case TcpReceiver::ReceiveStatus::DOWNLOADING: {
@@ -445,6 +458,7 @@ TEST_F(TestTcpTransport, ThreadPool) {
       case TcpReceiver::ReceiveStatus::ERROR: {
         spdlog::error("{}, {}: bytes {} - got error {} {}", fd, (void *)&incomplete, incomplete.GetCurrentProgress(),
                       errno, strerror(errno));
+        break;
       }
       case TcpReceiver::ReceiveStatus::DISCONNECTED: {
         spdlog::error("Disconnecting from channel {}", channel_name);
@@ -456,6 +470,19 @@ TEST_F(TestTcpTransport, ThreadPool) {
   };
 
   ASSERT_TRUE(poller.AddFd(receiver->GetSocket().GetFd(), callback));
+
+  constexpr int kMessageCount = 3;
+  for (int i = 0; i < kMessageCount; i++) {
+    sender->SendMessage(shared_message);
+  }
+
+  {
+    std::unique_lock<std::mutex> guard(cv_mutex);
+    ASSERT_TRUE(cv.wait_for(guard, std::chrono::seconds(2), [&]() { return received_count == kMessageCount; }))
+        << "Received " << received_count << " of " << kMessageCount << " messages";
+  }
+
+  poller.RemoveFd(receiver->GetSocket().GetFd());
 }
 
 /**
@@ -539,95 +566,69 @@ TEST_F(TestTcpTransport, MPSCQueue) {
     sender->SendMessage(shared_message);
   }
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-
   for (int i = 0; i < 10; i++) {
-    ASSERT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(1, 0)), std::nullopt)
+    ASSERT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(2, 0)), std::nullopt)
         << "Failed on message " << i;
   }
   ASSERT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
+  poller.RemoveFd(receiver->GetSocket().GetFd());
 }
 
 TEST_F(TestTcpTransport, Torture) {
-  auto poller = std::make_unique<Epoll>();
-  ThreadPool thread_pool(4);
-
   auto overall_queue = std::make_shared<basis::core::containers::SubscriberOverallQueue>();
   basis::core::containers::SubscriberQueue output_queue(overall_queue, 0);
+  std::unordered_map<std::string, size_t> counts;
 
-  /**
-   * Create callback, storing in the bind
-   *
-   * This allows the epoll interface to be completely unaware of what type of work it's being given.
-   *
-   * The metadata here (channel_name) is completely arbitrary. Real code should make up a Context object to hold it all
-   * in.
-   */
-  auto callback = [&thread_pool, poller = poller.get(),
-                   &output_queue](int fd, std::unique_lock<std::mutex> lock, std::string channel_name,
-                                  TcpReceiver *receiver, std::shared_ptr<IncompleteMessagePacket> incomplete) {
-    spdlog::info("Queuing work for {}", fd);
+  std::vector<TcpListenSocket> listen_sockets;
+  std::vector<std::unique_ptr<TcpReceiver>> receivers;
+  std::vector<std::vector<std::unique_ptr<TcpSender>>> senders_by_index;
+  std::vector<std::shared_ptr<basis::core::transport::MessagePacket>> messages_to_send;
 
-    /**
-     * This is called by epoll when new data is available on a socket. We immediately do nothing with it, and instead
-     * push the work off to the thread pool. This should be a very fast operation.
-     */
-    thread_pool.enqueue([fd, receiver, channel_name, &poller, &output_queue, incomplete, lock = std::move(lock)] {
-      // It's an error to actually call this with multiple threads.
-      // TODO: add debug only checks for this
-      spdlog::debug("Running thread pool callback on {}", fd);
-      switch (receiver->ReceiveMessage(*incomplete)) {
+  ThreadPool thread_pool(4);
+  auto poller = std::make_unique<Epoll>();
 
-      case TcpReceiver::ReceiveStatus::DONE: {
-        spdlog::debug("TcpReceiver Got full message");
-        auto msg = incomplete->GetCompletedMessage();
-        std::string expected_msg = "Hello, World! ";
-        expected_msg += channel_name;
-        ASSERT_STREQ((char *)msg->GetPayload().data(), expected_msg.c_str());
-        // OutputQueueEvent event = {
-        //     .topic_name = channel_name, .packet = std::move(msg), .callback = TypeErasedSubscriberCallback()};
-        //  todo
-        output_queue.AddCallback([]() {});
-
-        // TODO: peek
-        break;
-      }
-      case TcpReceiver::ReceiveStatus::DOWNLOADING: {
-        break;
-      }
-      case TcpReceiver::ReceiveStatus::ERROR: {
-        spdlog::error("{}, {}: bytes {} - got error {} {}", fd, (void *)incomplete.get(),
-                      incomplete->GetCurrentProgress(), errno, strerror(errno));
-      }
-      case TcpReceiver::ReceiveStatus::DISCONNECTED: {
-        spdlog::error("Disconnecting from channel {}", channel_name);
-        return;
-      }
-      }
-      poller->ReactivateHandle(fd);
-      spdlog::info("Rearmed");
-    });
+  auto callback = [&thread_pool, poller = poller.get(), &output_queue,
+                   &counts](int fd, std::unique_lock<std::mutex> lock, std::string channel_name, TcpReceiver *receiver,
+                            std::shared_ptr<IncompleteMessagePacket> incomplete) {
+    thread_pool.enqueue(
+        [fd, receiver, channel_name, poller, &output_queue, &counts, incomplete, lock = std::move(lock)] {
+          switch (receiver->ReceiveMessage(*incomplete)) {
+          case TcpReceiver::ReceiveStatus::DONE: {
+            auto msg = incomplete->GetCompletedMessage();
+            ASSERT_NE(msg, nullptr);
+            const std::string expected_msg = "Hello, World! " + channel_name;
+            EXPECT_STREQ((const char *)msg->GetPayload().data(), expected_msg.c_str());
+            output_queue.AddCallback([&counts, channel_name]() { counts[channel_name]++; });
+            break;
+          }
+          case TcpReceiver::ReceiveStatus::DOWNLOADING: {
+            break;
+          }
+          case TcpReceiver::ReceiveStatus::ERROR: {
+            spdlog::error("{}, {}: bytes {} - got error {} {}", fd, (void *)incomplete.get(),
+                          incomplete->GetCurrentProgress(), errno, strerror(errno));
+            break;
+          }
+          case TcpReceiver::ReceiveStatus::DISCONNECTED: {
+            spdlog::error("Disconnecting from channel {}", channel_name);
+            return;
+          }
+          }
+          poller->ReactivateHandle(fd);
+        });
   };
 
-  spdlog::info("Stressing");
   constexpr int SENDER_COUNT = 10;
   constexpr int RECEIVERS_PER_SENDER = 10;
   constexpr int MESSAGES_PER_SENDER = 100;
+  constexpr int TOTAL_MESSAGES = MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT;
 
-  spdlog::info("Creating {} listen sockets", SENDER_COUNT);
-  std::vector<TcpListenSocket> listen_sockets;
   for (int i = 0; i < SENDER_COUNT; i++) {
     listen_sockets.emplace_back(CreateListenSocket());
   }
 
   spdlog::set_level(spdlog::level::warn);
 
-  // TODO: the naming here is missed up
-  std::vector<std::unique_ptr<TcpReceiver>> receivers;
-  std::vector<std::vector<std::unique_ptr<TcpSender>>> senders_by_index;
-  std::vector<std::shared_ptr<basis::core::transport::MessagePacket>> messages_to_send;
-
-  spdlog::info("Creating {} connections for each listen socket", RECEIVERS_PER_SENDER);
   for (int sender_listen_socket_index = 0; sender_listen_socket_index < SENDER_COUNT; sender_listen_socket_index++) {
     const std::string hello = "Hello, World! " + std::to_string(sender_listen_socket_index);
     auto shared_message = std::make_shared<basis::core::transport::MessagePacket>(
@@ -637,7 +638,6 @@ TEST_F(TestTcpTransport, Torture) {
 
     std::vector<std::unique_ptr<TcpSender>> senders;
     const uint16_t port = listen_sockets[sender_listen_socket_index].GetPort();
-    spdlog::info("Listener {} port {}", sender_listen_socket_index, port);
     for (int receiver_index = 0; receiver_index < RECEIVERS_PER_SENDER; receiver_index++) {
       auto receiver = SubscribeToPort(port);
       ASSERT_NE(receiver, nullptr);
@@ -656,7 +656,6 @@ TEST_F(TestTcpTransport, Torture) {
   ASSERT_EQ(receivers.size(), RECEIVERS_PER_SENDER * SENDER_COUNT);
   ASSERT_EQ(senders_by_index.size(), SENDER_COUNT);
 
-  spdlog::warn("Sending {} messages on each sender", MESSAGES_PER_SENDER);
   for (int message_count = 0; message_count < MESSAGES_PER_SENDER; message_count++) {
     for (int sender_index = 0; sender_index < SENDER_COUNT; sender_index++) {
       for (auto &sender : senders_by_index[sender_index]) {
@@ -664,53 +663,23 @@ TEST_F(TestTcpTransport, Torture) {
       }
     }
   }
-  spdlog::warn("Done sending, waiting now");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  spdlog::warn("Done waiting, queue size is {}", overall_queue->Size());
-
-  ASSERT_EQ(overall_queue->Size(), MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT);
-
-  std::unordered_map<std::string, size_t> counts;
-
-  for (int i = 0; i < MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT; i++) {
-    auto event = overall_queue->Pop();
-    ASSERT_NE(event, std::nullopt);
-    // std::string hello = "Hello, World! " + event->topic_name;
-    // ASSERT_STREQ(hello.c_str(), (char *)event->packet->GetPayload().data());
-    // TODO?
+  // Drain all expected messages with a bounded per-message timeout instead of a fixed sleep.
+  for (int i = 0; i < TOTAL_MESSAGES; i++) {
+    auto event = overall_queue->Pop(basis::core::Duration::FromSeconds(5.0));
+    ASSERT_TRUE(event.has_value()) << "Timed out waiting for message " << i << " of " << TOTAL_MESSAGES;
     (*event)();
-    // counts[hello]++;
   }
 
-  for (auto p : counts) {
-    ASSERT_EQ(p.second, MESSAGES_PER_SENDER * SENDER_COUNT);
+  EXPECT_EQ(counts.size(), SENDER_COUNT);
+  for (int sender_index = 0; sender_index < SENDER_COUNT; sender_index++) {
+    EXPECT_EQ(counts[std::to_string(sender_index)], MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER)
+        << "Mismatch on channel " << sender_index;
   }
-  spdlog::warn("Processed {} sends", MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT);
 
-// Spam a bunch more messages to catch errors on shutdown
-// TODO: actually add test case for catching these errors, rather than eyeballing the logs
-#if 0
-  for (int message_count = 0; message_count < MESSAGES_PER_SENDER; message_count++) {
-    for (int sender_index = 0; sender_index < SENDER_COUNT; sender_index++) {
-      for (auto &sender : senders_by_index[sender_index]) {
-        sender->SendMessage(messages_to_send[sender_index]);
-      }
-    }
-  }
-#endif
-  // spdlog::set_level(spdlog::level::debug);
-  spdlog::warn("Removing fds");
-  // On my system this completes in 2-10ms if there are many many messages in flight - usually much less
-
-  // Enable this to test disconnect behavior
-  // senders_by_index.clear();
   for (auto &r : receivers) {
     poller->RemoveFd(r->GetSocket().GetFd());
   }
-  spdlog::warn("Done removing fds");
-  spdlog::warn("queue size is {}", overall_queue->Size());
-  spdlog::warn("Exiting");
 }
 
 TEST(TestIntegration, TcpAndInproc) {

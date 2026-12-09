@@ -1,3 +1,4 @@
+#include <basis/core/containers/simple_mpsc.h>
 #include <basis/core/containers/subscriber_callback_queue.h>
 
 #include <gtest/gtest.h>
@@ -199,18 +200,55 @@ TEST_F(SubscriberQueueTest, SetLimitEnforcesNewLimit) {
   EXPECT_EQ(called_ids[2], 5);
 }
 
-TEST_F(SubscriberQueueTest, ZeroLimit) {
-  // Create a SubscriberQueue with a limit of 0
-  containers::SubscriberQueue subscriber(overall_queue, 0);
+TEST(SimpleMPSCQueueTest, EmptyPopTimesOut) {
+  containers::SimpleMPSCQueue<int> queue;
+  EXPECT_EQ(queue.Size(), 0);
+  EXPECT_EQ(queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
+}
 
-  // Add callbacks
-  subscriber.AddCallback([this]() { callback_mock->Callback(1); });
-  subscriber.AddCallback([this]() { callback_mock->Callback(2); });
+TEST(SimpleMPSCQueueTest, PreservesFifoOrder) {
+  containers::SimpleMPSCQueue<int> queue;
+  queue.Emplace(10);
+  queue.Emplace(20);
+  queue.Emplace(30);
+  EXPECT_EQ(queue.Size(), 3);
 
-  // Process the callbacks
-  ProcessAllCallbacks(overall_queue);
+  EXPECT_EQ(queue.Pop(), 10);
+  EXPECT_EQ(queue.Pop(), 20);
+  EXPECT_EQ(queue.Pop(), 30);
+  EXPECT_EQ(queue.Size(), 0);
+  EXPECT_EQ(queue.Pop(), std::nullopt);
+}
 
-  // Check that no callbacks were called
-  auto called_ids = callback_mock->GetCalledIds();
-  ASSERT_EQ(called_ids.size(), 2);
+TEST(SimpleMPSCQueueTest, ConcurrentProducersSingleConsumer) {
+  containers::SimpleMPSCQueue<int> queue;
+  constexpr int kNumProducers = 8;
+  constexpr int kItemsPerProducer = 100;
+
+  std::vector<std::thread> producers;
+  producers.reserve(kNumProducers);
+  for (int t = 0; t < kNumProducers; ++t) {
+    producers.emplace_back([&queue, t]() {
+      for (int i = 0; i < kItemsPerProducer; ++i) {
+        queue.Emplace(t * kItemsPerProducer + i);
+      }
+    });
+  }
+
+  std::vector<int> received;
+  received.reserve(kNumProducers * kItemsPerProducer);
+  for (int i = 0; i < kNumProducers * kItemsPerProducer; ++i) {
+    auto item = queue.Pop(basis::core::Duration::FromSeconds(2.0));
+    ASSERT_TRUE(item.has_value()) << "Timed out at item " << i;
+    received.push_back(*item);
+  }
+
+  for (auto &producer : producers) {
+    producer.join();
+  }
+
+  std::sort(received.begin(), received.end());
+  for (int i = 0; i < kNumProducers * kItemsPerProducer; ++i) {
+    EXPECT_EQ(received[i], i);
+  }
 }
