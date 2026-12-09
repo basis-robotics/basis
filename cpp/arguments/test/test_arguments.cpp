@@ -85,12 +85,55 @@ TEST(TestArguments, BoolParsingAcceptsCaseInsensitiveAndBinaryValues) {
     EXPECT_EQ(parser->get<bool>("--flag"), expected) << "Input: " << input;
   }
 
-  for (const std::string invalid : {"yes", "no", "2", ""}) {
+  for (const std::string &invalid : {"yes", "no", "2", ""}) {
     std::vector<std::unique_ptr<ArgumentMetadataBase>> metadatas;
     metadatas.push_back(StringArgumentMetadata::Create("flag", "bool flag", "bool", false));
     auto parser = ArgumentsBase::CreateArgumentParser(metadatas);
     EXPECT_THROW(parser->parse_args({"prog", "--flag", invalid}), std::runtime_error) << "Input: " << invalid;
   }
+}
+
+TEST(TestArguments, NumericTypesParsingDefaultsAndToJson) {
+  std::vector<std::unique_ptr<ArgumentMetadataBase>> metadatas;
+  metadatas.push_back(StringArgumentMetadata::Create("i8", "int8", "int8_t", false, "-12"));
+  metadatas.push_back(StringArgumentMetadata::Create("u8", "uint8", "uint8_t", false, "200"));
+  metadatas.push_back(StringArgumentMetadata::Create("i16", "int16", "int16_t", false, "-3000"));
+  metadatas.push_back(StringArgumentMetadata::Create("u16", "uint16", "uint16_t", false, "50000"));
+  metadatas.push_back(StringArgumentMetadata::Create("i32", "int32", "int32_t", false, "-100000"));
+  metadatas.push_back(StringArgumentMetadata::Create("u32", "uint32", "uint32_t", false, "3000000000"));
+  metadatas.push_back(StringArgumentMetadata::Create("i64", "int64", "int64_t", false, "-5000000000"));
+  metadatas.push_back(StringArgumentMetadata::Create("u64", "uint64", "uint64_t", false, "9000000000"));
+  metadatas.push_back(StringArgumentMetadata::Create("flt", "float", "float", false, "3.25"));
+  metadatas.push_back(StringArgumentMetadata::Create("dbl", "double", "double", false, "-12.5"));
+
+  auto parser = ArgumentsBase::CreateArgumentParser(metadatas);
+  ASSERT_NO_THROW(parser->parse_args({"prog", "--i8", "-5", "--u8", "255"}));
+
+  nlohmann::json result;
+  for (const auto &meta : metadatas) {
+    meta->type_metadata.to_json(*parser, meta->name, meta->optional, result[meta->name]);
+  }
+
+  EXPECT_EQ(result["i8"].get<int8_t>(), -5);
+  EXPECT_EQ(result["u8"].get<uint8_t>(), 255);
+  EXPECT_EQ(result["i16"].get<int16_t>(), -3000);
+  EXPECT_EQ(result["u16"].get<uint16_t>(), 50000);
+  EXPECT_EQ(result["i32"].get<int32_t>(), -100000);
+  EXPECT_EQ(result["u32"].get<uint32_t>(), 3000000000U);
+  EXPECT_EQ(result["i64"].get<int64_t>(), -5000000000LL);
+  EXPECT_EQ(result["u64"].get<uint64_t>(), 9000000000ULL);
+  EXPECT_FLOAT_EQ(result["flt"].get<float>(), 3.25f);
+  EXPECT_DOUBLE_EQ(result["dbl"].get<double>(), -12.5);
+
+  // Invalid default string should throw when creating the parser.
+  std::vector<std::unique_ptr<ArgumentMetadataBase>> bad_default;
+  bad_default.push_back(StringArgumentMetadata::Create("bad", "bad default", "int32_t", false, "not_an_int"));
+  EXPECT_THROW(ArgumentsBase::CreateArgumentParser(bad_default), std::exception);
+
+  // include_help_arg=true registers the --help flag on the parser.
+  std::vector<std::unique_ptr<ArgumentMetadataBase>> empty_args;
+  auto parser_with_help = ArgumentsBase::CreateArgumentParser(empty_args, /*include_help_arg=*/true);
+  EXPECT_NE(parser_with_help->help().str().find("--help"), std::string::npos);
 }
 
 struct SampleUnitArgs : public UnitArguments<SampleUnitArgs> {
@@ -100,7 +143,7 @@ struct SampleUnitArgs : public UnitArguments<SampleUnitArgs> {
 
   inline static std::array<std::unique_ptr<ArgumentMetadataBase>, 3> argument_metadatas = {
       std::make_unique<TypedArgumentMetadata<std::string>>("device", "device path", /*optional=*/false),
-      std::make_unique<TypedArgumentMetadata<int32_t>>("fps", "frame rate", /*optional=*/true, 30),
+      std::make_unique<TypedArgumentMetadata<int32_t>>("fps", "frame rate", /*optional=*/false, 30),
       std::make_unique<TypedArgumentMetadata<double>>("gain", "optional gain", /*optional=*/true),
   };
 
@@ -126,17 +169,33 @@ TEST(TestArguments, UnitArgumentsParseSuccessAndDefaults) {
   EXPECT_EQ(parsed_all->fps, 60);
   ASSERT_TRUE(parsed_all->gain.has_value());
   EXPECT_DOUBLE_EQ(*parsed_all->gain, 2.25);
+
+  const char *argv[] = {"unit_bin", "--device", "/dev/video2", "--fps", "15"};
+  auto parsed_argv = SampleUnitArgs::ParseArgumentsVariant(std::make_pair(5, argv));
+  ASSERT_TRUE(parsed_argv.has_value()) << parsed_argv.error();
+  EXPECT_EQ(parsed_argv->device, "/dev/video2");
+  EXPECT_EQ(parsed_argv->fps, 15);
+  EXPECT_EQ(parsed_argv->gain, std::nullopt);
 }
 
 TEST(TestArguments, UnitArgumentsReturnsErrorOnMissingOrInvalidArg) {
   // Missing required --device argument.
   auto missing = SampleUnitArgs::ParseArgumentsVariant(std::vector<std::string>{});
-  EXPECT_FALSE(missing.has_value());
+  ASSERT_FALSE(missing.has_value());
+  EXPECT_FALSE(missing.error().empty());
+  EXPECT_NE(missing.error().find("--device"), std::string::npos);
 
   // Non-numeric value for int32_t --fps argument.
   auto bad_int = SampleUnitArgs::ParseArgumentsVariant(
       std::vector<std::string>{"--device", "/dev/video0", "--fps", "not_a_number"});
-  EXPECT_FALSE(bad_int.has_value());
+  ASSERT_FALSE(bad_int.has_value());
+  EXPECT_FALSE(bad_int.error().empty());
+
+  // Unknown flag should be rejected.
+  auto unknown =
+      SampleUnitArgs::ParseArgumentsVariant(std::vector<std::string>{"--device", "/dev/video0", "--unknown", "1"});
+  ASSERT_FALSE(unknown.has_value());
+  EXPECT_FALSE(unknown.error().empty());
 }
 
 } // namespace
