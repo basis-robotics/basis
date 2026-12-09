@@ -46,6 +46,7 @@ protected:
   static int64_t SecondsToNanoseconds(double seconds) { return seconds * NSECS_IN_SECS; }
 
   constexpr static int64_t NSECS_IN_SECS = std::nano::den;
+  constexpr static int64_t NSECS_IN_USECS = std::nano::den / std::micro::den;
 public:
   // TODO: ensure this doesn't allow comparison between duration and timepoint
   auto operator<=>(const TimeBase&) const = default;
@@ -56,7 +57,9 @@ public:
 
   double ToSeconds() const { return (nsecs / NSECS_IN_SECS) + double(nsecs % NSECS_IN_SECS) / NSECS_IN_SECS; } // NOLINT(bugprone-integer-division) - intentional use of double/int mix
 
-  timeval ToTimeval() const { return {.tv_sec = nsecs / NSECS_IN_SECS, .tv_usec = (nsecs % NSECS_IN_SECS) / 1000}; }
+  timeval ToTimeval() const {
+    return {.tv_sec = nsecs / NSECS_IN_SECS, .tv_usec = (nsecs % NSECS_IN_SECS) / NSECS_IN_USECS};
+  }
   timespec ToTimespec() const { return {.tv_sec = nsecs / NSECS_IN_SECS, .tv_nsec = (nsecs % NSECS_IN_SECS)}; }
 };
 

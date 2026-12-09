@@ -49,7 +49,7 @@ TEST(TestTime, DurationConversions) {
       const double frac = sec + 1.0 / sec;
       const RealTimeDuration d_frac = RealTimeDuration::FromSeconds(frac);
       EXPECT_TRUE(d_frac.IsValid()) << sec;
-      EXPECT_FLOAT_EQ(d_frac.ToSeconds(), frac) << sec;
+      EXPECT_NEAR(d_frac.ToSeconds(), frac, 1e-8) << sec;
     }
   }
 }
@@ -62,11 +62,15 @@ TEST(TestTime, PosixAndRosConversions) {
     const double expected_double = sign * 1715386762.545773252;
 
     MonotonicTime t = MonotonicTime::FromNanoseconds(total_nsecs);
-    EXPECT_FLOAT_EQ(t.ToSeconds(), expected_double);
+    EXPECT_DOUBLE_EQ(t.ToSeconds(), expected_double);
 
-    const std::pair<uint32_t, uint32_t> expected_ros(secs, nsecs);
-    EXPECT_EQ(t.ToRosTime(), expected_ros);
+    // ToRosTime() returns unsigned uint32_t pairs, so only check non-negative timestamps.
+    if (sign >= 0) {
+      const std::pair<uint32_t, uint32_t> expected_ros(secs, nsecs);
+      EXPECT_EQ(t.ToRosTime(), expected_ros);
+    }
 
+    // Current implementation truncates toward zero for negative values (matching ToTimespec()).
     const timeval tv = t.ToTimeval();
     EXPECT_EQ(tv.tv_sec, secs);
     EXPECT_EQ(tv.tv_usec, nsecs / 1000);
@@ -126,7 +130,7 @@ TEST(TestTime, SimulatedTimeAndChronoClock) {
   advancer.join();
   EXPECT_GE(MonotonicTime::Now(), target);
 
-  // SleepUntil should also exit promptly if the run token changes.
+  // SleepUntil should also exit promptly if the run token changes before target time is reached.
   const MonotonicTime far_target = MonotonicTime::FromNanoseconds(kSimNs + 100'000'000'000);
   std::thread token_changer([&]() {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -134,6 +138,8 @@ TEST(TestTime, SimulatedTimeAndChronoClock) {
   });
   far_target.SleepUntil(kRunToken);
   token_changer.join();
+  EXPECT_EQ(MonotonicTime::GetRunToken(), kRunToken + 1);
+  EXPECT_LT(MonotonicTime::Now(), far_target);
 }
 
 } // namespace
