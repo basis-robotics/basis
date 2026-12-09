@@ -18,6 +18,22 @@ TEST(TcpListenSocket, TestAcceptTimeout) {
   ASSERT_EQ(maybe_client.error().first, Socket::ErrorSource::TIMEOUT);
 }
 
+namespace {
+
+bool RecvExact(TcpSocket &socket, char *buffer, size_t expected_bytes) {
+  size_t total = 0;
+  while (total < expected_bytes) {
+    const int n = socket.RecvInto(buffer + total, expected_bytes - total);
+    if (n <= 0) {
+      return false;
+    }
+    total += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+} // namespace
+
 TEST(TcpListenSocket, TestAcceptAndEcho) {
   auto maybe_listen_socket = TcpListenSocket::Create(0);
   ASSERT_TRUE(maybe_listen_socket.has_value());
@@ -39,8 +55,7 @@ TEST(TcpListenSocket, TestAcceptAndEcho) {
   ASSERT_EQ(sent, static_cast<int>(message.size() + 1));
 
   char buffer[1024] = {};
-  const int recvd = server_socket.RecvInto(buffer, sizeof(buffer));
-  ASSERT_EQ(recvd, static_cast<int>(message.size() + 1));
+  ASSERT_TRUE(RecvExact(server_socket, buffer, message.size() + 1));
   ASSERT_STREQ(buffer, message.c_str());
 
   const std::string response = "Goodbye, World!";
@@ -48,8 +63,7 @@ TEST(TcpListenSocket, TestAcceptAndEcho) {
   const int resp_sent = server_socket.Send(reinterpret_cast<const std::byte *>(response.c_str()), response.size() + 1);
   ASSERT_EQ(resp_sent, static_cast<int>(response.size() + 1));
 
-  const int resp_recvd = client_socket.RecvInto(buffer, sizeof(buffer));
-  ASSERT_EQ(resp_recvd, static_cast<int>(response.size() + 1));
+  ASSERT_TRUE(RecvExact(client_socket, buffer, response.size() + 1));
   ASSERT_STREQ(buffer, response.c_str());
 }
 
@@ -58,6 +72,7 @@ TEST(TcpListenSocket, TestPeerDisconnectReturnsZero) {
   ASSERT_TRUE(maybe_listen_socket.has_value());
   TcpListenSocket listen_socket{std::move(maybe_listen_socket.value())};
   const uint16_t port = listen_socket.GetPort();
+  ASSERT_NE(port, 0);
 
   std::optional<TcpSocket> server_socket;
   {

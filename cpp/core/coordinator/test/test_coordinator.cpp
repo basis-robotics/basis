@@ -40,9 +40,13 @@ struct TestTransportManager : public basis::core::transport::TransportManager {
 TEST(TestCoordinator, BasicTest) {
   spdlog::cfg::load_env_levels();
 
-  basis::core::transport::Coordinator coordinator = *basis::core::transport::Coordinator::Create();
+  auto maybe_listen = basis::core::networking::TcpListenSocket::Create(0);
+  ASSERT_TRUE(maybe_listen.has_value());
+  const uint16_t port = maybe_listen->GetPort();
+  ASSERT_NE(port, 0);
+  basis::core::transport::Coordinator coordinator(std::move(*maybe_listen));
 
-  auto connector = basis::core::transport::CoordinatorConnector::Create();
+  auto connector = basis::core::transport::CoordinatorConnector::Create(port);
   ASSERT_NE(connector, nullptr);
 
   basis::core::transport::PublisherInfo pub_info;
@@ -106,9 +110,16 @@ TEST(TestCoordinator, TestPubSubOrder) {
   using namespace basis::plugins::transport;
 
   basis::core::threading::ThreadPool work_thread_pool(4);
-  basis::core::transport::Coordinator coordinator = *basis::core::transport::Coordinator::Create();
 
-  auto connector = basis::core::transport::CoordinatorConnector::Create();
+  auto maybe_listen = TcpListenSocket::Create(0);
+  ASSERT_TRUE(maybe_listen.has_value());
+  const uint16_t port = maybe_listen->GetPort();
+  ASSERT_NE(port, 0);
+  basis::core::transport::Coordinator coordinator(std::move(*maybe_listen));
+
+  auto connector = basis::core::transport::CoordinatorConnector::Create(port);
+  ASSERT_NE(connector, nullptr);
+
   TestTransportManager transport_manager;
   transport_manager.RegisterTransport("net_tcp", std::make_unique<TcpTransport>());
 
@@ -126,16 +137,30 @@ TEST(TestCoordinator, TestPubSubOrder) {
     ASSERT_EQ(expected_publishers, info.publishers_size());
     connector->SendTransportManagerInfo(std::move(info));
 
+    // Wait until the coordinator itself has processed the updated publisher count.
     ASSERT_TRUE(WaitUntil([&]() {
       coordinator.Update();
       connector->Update();
-      if (connector->GetLastNetworkInfo()) {
-        transport_manager.HandleNetworkInfo(*connector->GetLastNetworkInfo());
-        transport_manager.Update();
-        return count_network_publishers(*connector->GetLastNetworkInfo()) == expected_publishers;
-      }
-      return false;
+      return count_network_publishers(coordinator.GenerateNetworkInfo()) == expected_publishers;
     }));
+
+    // Tag any existing NetworkInfo as stale (avoiding pointer-reuse ABA), emit a fresh snapshot,
+    // and wait until the connector receives a newly deserialized NetworkInfo.
+    if (auto *last = connector->GetLastNetworkInfo()) {
+      (*last->mutable_publishers_by_topic())["__stale__"];
+    }
+    coordinator.Update();
+
+    ASSERT_TRUE(WaitUntil([&]() {
+      coordinator.Update();
+      connector->Update();
+      const proto::NetworkInfo *current = connector->GetLastNetworkInfo();
+      return current != nullptr && !current->publishers_by_topic().contains("__stale__") &&
+             count_network_publishers(*current) == expected_publishers;
+    }));
+
+    transport_manager.HandleNetworkInfo(*connector->GetLastNetworkInfo());
+    transport_manager.Update();
   };
 
   std::atomic<int> callback_times{0};

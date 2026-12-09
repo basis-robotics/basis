@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <mutex>
@@ -220,12 +221,29 @@ TEST(SimpleMPSCQueueTest, PreservesFifoOrder) {
   EXPECT_EQ(queue.Pop(), std::nullopt);
 }
 
+TEST(SimpleMPSCQueueTest, BlockingPopTimesOutAndWakesOnEmplace) {
+  containers::SimpleMPSCQueue<int> queue;
+
+  // Non-zero timeout on an empty queue should return std::nullopt.
+  EXPECT_EQ(queue.Pop(basis::core::Duration::FromSeconds(0.01)), std::nullopt);
+
+  // A consumer blocked in Pop() should wake up when a producer calls Emplace().
+  std::jthread producer([&queue]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    queue.Emplace(99);
+  });
+
+  const auto item = queue.Pop(basis::core::Duration::FromSeconds(2.0));
+  ASSERT_TRUE(item.has_value());
+  EXPECT_EQ(*item, 99);
+}
+
 TEST(SimpleMPSCQueueTest, ConcurrentProducersSingleConsumer) {
   containers::SimpleMPSCQueue<int> queue;
   constexpr int kNumProducers = 8;
   constexpr int kItemsPerProducer = 100;
 
-  std::vector<std::thread> producers;
+  std::vector<std::jthread> producers;
   producers.reserve(kNumProducers);
   for (int t = 0; t < kNumProducers; ++t) {
     producers.emplace_back([&queue, t]() {
@@ -243,9 +261,7 @@ TEST(SimpleMPSCQueueTest, ConcurrentProducersSingleConsumer) {
     received.push_back(*item);
   }
 
-  for (auto &producer : producers) {
-    producer.join();
-  }
+  producers.clear();
 
   std::sort(received.begin(), received.end());
   for (int i = 0; i < kNumProducers * kItemsPerProducer; ++i) {
