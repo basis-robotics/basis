@@ -30,29 +30,40 @@ public:
   void SetUp() override { InitializeMCAP(); }
 
   void TearDown() override {
-    CheckWrittenMCAP();
+    if (!HasFatalFailure()) {
+      CheckWrittenMCAP();
+    }
+    recorder.reset();
+    CleanupRecordDir();
+  }
+
+  void CleanupRecordDir() {
     if (!record_dir.empty()) {
       std::error_code ec;
       std::filesystem::remove_all(record_dir, ec);
+      record_dir.clear();
     }
   }
 
   void InitializeMCAP(
       const std::vector<std::pair<std::string, std::regex>> &topic_patterns = basis::Recorder::RECORD_ALL_TOPICS) {
-    if (!record_dir.empty()) {
-      std::error_code ec;
-      std::filesystem::remove_all(record_dir, ec);
-    }
+    // Always close and destroy any active recorder before removing its output directory.
+    recorder.reset();
+    CleanupRecordDir();
+
     char temp_template[] = "/tmp/basis_recorder_test.XXXXXX";
     char *dir_name = mkdtemp(temp_template);
     ASSERT_NE(dir_name, nullptr);
 
     spdlog::info("{} {}", ::testing::UnitTest::GetInstance()->current_test_info()->name(), dir_name);
 
-    recorder = std::make_unique<RecorderClass>(dir_name, topic_patterns);
     record_dir = dir_name;
+    recorder = std::make_unique<RecorderClass>(record_dir, topic_patterns);
     message_counts_by_file_by_topic.clear();
     expected_protos_by_file_by_topic.clear();
+#ifdef BASIS_ENABLE_ROS
+    expected_ros_strings_by_file_by_topic.clear();
+#endif
   }
 
   bool Start(std::string_view output_name = "test") {
@@ -114,7 +125,10 @@ public:
     std::shared_ptr<const std::byte[]> owning_bytes = std::move(bytes);
     std::span<const std::byte> view(owning_bytes.get(), size);
 
-    WriteMessage("/ros_topic", {owning_bytes, view});
+    const basis::core::MonotonicTime stamp = basis::core::MonotonicTime::Now();
+    WriteMessage("/ros_topic", {owning_bytes, view}, stamp);
+    expected_ros_strings_by_file_by_topic[current_mcap_name]["/ros_topic"].push_back(
+        {msg.data, static_cast<uint64_t>(stamp.nsecs)});
   }
 #endif
 
@@ -132,49 +146,85 @@ public:
       const auto stats = reader.statistics();
       ASSERT_NE(stats, std::nullopt);
 
-      ASSERT_EQ(stats->channelMessageCounts.size(), counts.size());
-
       const auto channels = reader.channels();
+      ASSERT_EQ(stats->channelMessageCounts.size(), counts.size());
+      // Ensure filtered or unexpected channels were not silently registered in the MCAP file.
+      EXPECT_EQ(channels.size(), counts.size());
+
       for (const auto &[channel_id, count] : stats->channelMessageCounts) {
         const auto &channel = channels.at(channel_id);
         ASSERT_EQ(counts[channel->topic], count);
-        EXPECT_TRUE(channel->metadata.contains(basis::core::serialization::MCAP_CHANNEL_METADATA_SERIALIZER));
-        EXPECT_TRUE(channel->metadata.contains(basis::core::serialization::MCAP_CHANNEL_METADATA_HASH_ID));
-        EXPECT_TRUE(channel->metadata.contains(basis::core::serialization::MCAP_CHANNEL_METADATA_READABLE_SCHEMA));
+
+        ASSERT_TRUE(channel->metadata.contains(basis::core::serialization::MCAP_CHANNEL_METADATA_SERIALIZER));
+        EXPECT_FALSE(channel->metadata.at(basis::core::serialization::MCAP_CHANNEL_METADATA_SERIALIZER).empty());
+        ASSERT_TRUE(channel->metadata.contains(basis::core::serialization::MCAP_CHANNEL_METADATA_HASH_ID));
+        ASSERT_TRUE(channel->metadata.contains(basis::core::serialization::MCAP_CHANNEL_METADATA_READABLE_SCHEMA));
+        EXPECT_FALSE(channel->metadata.at(basis::core::serialization::MCAP_CHANNEL_METADATA_READABLE_SCHEMA).empty());
+
+        if (auto file_it = expected_protos_by_file_by_topic.find(name);
+            file_it != expected_protos_by_file_by_topic.end() && file_it->second.contains(channel->topic)) {
+          EXPECT_EQ(channel->metadata.at(basis::core::serialization::MCAP_CHANNEL_METADATA_SERIALIZER),
+                    basis::plugins::serialization::protobuf::ProtobufSerializer::SERIALIZER_ID);
+        }
       }
 
-      // Read back and verify deserialized protobuf payloads and timestamps.
-      std::unordered_map<std::string, size_t> seen_per_topic;
-      for (const auto &msg_view : reader.readMessages()) {
+      // Read back and verify deserialized payloads and timestamps, failing on any MCAP read problem.
+      std::unordered_map<std::string, size_t> seen_proto_per_topic;
+#ifdef BASIS_ENABLE_ROS
+      std::unordered_map<std::string, size_t> seen_ros_per_topic;
+#endif
+      auto on_problem = [](const mcap::Status &status) { ADD_FAILURE() << "MCAP read problem: " << status.message; };
+      for (const auto &msg_view : reader.readMessages(on_problem)) {
         const std::string &topic = msg_view.channel->topic;
-        auto file_it = expected_protos_by_file_by_topic.find(name);
-        if (file_it == expected_protos_by_file_by_topic.end()) {
-          continue;
-        }
-        auto topic_it = file_it->second.find(topic);
-        if (topic_it == file_it->second.end()) {
-          continue;
-        }
+        const std::span<const std::byte> payload_span(reinterpret_cast<const std::byte *>(msg_view.message.data),
+                                                      msg_view.message.dataSize);
 
-        const size_t idx = seen_per_topic[topic]++;
-        ASSERT_LT(idx, topic_it->second.size());
-        const ExpectedProtoMessage &expected = topic_it->second[idx];
+        if (auto file_it = expected_protos_by_file_by_topic.find(name);
+            file_it != expected_protos_by_file_by_topic.end()) {
+          if (auto topic_it = file_it->second.find(topic); topic_it != file_it->second.end()) {
+            const size_t idx = seen_proto_per_topic[topic]++;
+            ASSERT_LT(idx, topic_it->second.size());
+            const ExpectedProtoMessage &expected = topic_it->second[idx];
 
-        auto parsed = basis::DeserializeFromSpan<TestProtoStruct>(
-            {reinterpret_cast<const std::byte *>(msg_view.message.data), msg_view.message.dataSize});
-        ASSERT_NE(parsed, nullptr);
-        EXPECT_EQ(parsed->foo(), expected.foo);
-        EXPECT_FLOAT_EQ(parsed->bar(), expected.bar);
-        EXPECT_EQ(parsed->baz(), expected.baz);
-        EXPECT_EQ(msg_view.message.logTime, expected.timestamp_ns);
+            auto parsed = basis::DeserializeFromSpan<TestProtoStruct>(payload_span);
+            ASSERT_NE(parsed, nullptr);
+            EXPECT_EQ(parsed->foo(), expected.foo);
+            EXPECT_FLOAT_EQ(parsed->bar(), expected.bar);
+            EXPECT_EQ(parsed->baz(), expected.baz);
+            EXPECT_EQ(msg_view.message.logTime, expected.timestamp_ns);
+          }
+        }
+#ifdef BASIS_ENABLE_ROS
+        if (auto file_it = expected_ros_strings_by_file_by_topic.find(name);
+            file_it != expected_ros_strings_by_file_by_topic.end()) {
+          if (auto topic_it = file_it->second.find(topic); topic_it != file_it->second.end()) {
+            const size_t idx = seen_ros_per_topic[topic]++;
+            ASSERT_LT(idx, topic_it->second.size());
+            const auto &[expected_data, expected_ts] = topic_it->second[idx];
+
+            auto parsed = basis::DeserializeFromSpan<std_msgs::String>(payload_span);
+            ASSERT_NE(parsed, nullptr);
+            EXPECT_EQ(parsed->data, expected_data);
+            EXPECT_EQ(msg_view.message.logTime, expected_ts);
+          }
+        }
+#endif
       }
 
       if (auto file_it = expected_protos_by_file_by_topic.find(name);
           file_it != expected_protos_by_file_by_topic.end()) {
         for (const auto &[topic, expected_list] : file_it->second) {
-          EXPECT_EQ(seen_per_topic[topic], expected_list.size()) << "Topic: " << topic;
+          EXPECT_EQ(seen_proto_per_topic[topic], expected_list.size()) << "Topic: " << topic;
         }
       }
+#ifdef BASIS_ENABLE_ROS
+      if (auto file_it = expected_ros_strings_by_file_by_topic.find(name);
+          file_it != expected_ros_strings_by_file_by_topic.end()) {
+        for (const auto &[topic, expected_list] : file_it->second) {
+          EXPECT_EQ(seen_ros_per_topic[topic], expected_list.size()) << "Topic: " << topic;
+        }
+      }
+#endif
     }
   }
 
@@ -184,6 +234,10 @@ public:
   std::unordered_map<std::string, std::unordered_map<std::string, size_t>> message_counts_by_file_by_topic;
   std::unordered_map<std::string, std::unordered_map<std::string, std::vector<ExpectedProtoMessage>>>
       expected_protos_by_file_by_topic;
+#ifdef BASIS_ENABLE_ROS
+  std::unordered_map<std::string, std::unordered_map<std::string, std::vector<std::pair<std::string, uint64_t>>>>
+      expected_ros_strings_by_file_by_topic;
+#endif
 };
 
 using TestRecorder = TestRecorderT<basis::Recorder>;
@@ -269,7 +323,7 @@ TEST_F(TestAsyncRecorder, OutOfOrder) {
   WriteProtobuf("/proto_topic", 11, 2.5f, "async_out_of_order");
 }
 
-TEST_F(TestAsyncRecorder, DrainsQueuedMessagesOnStop) {
+TEST_F(TestAsyncRecorder, BatchDelivery) {
   ASSERT_TRUE(Start());
   ASSERT_TRUE(RegisterProtobuf("/async_batch"));
 
