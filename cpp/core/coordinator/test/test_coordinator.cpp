@@ -155,7 +155,7 @@ TEST(TestCoordinator, TestPubSubOrder) {
       coordinator.Update();
       connector->Update();
       const proto::NetworkInfo *current = connector->GetLastNetworkInfo();
-      return current != nullptr && !current->publishers_by_topic().contains("__stale__") &&
+      return current != nullptr && current->publishers_by_topic().count("__stale__") == 0 &&
              count_network_publishers(*current) == expected_publishers;
     }));
 
