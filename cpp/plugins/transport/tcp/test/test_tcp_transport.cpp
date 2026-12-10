@@ -538,14 +538,14 @@ TEST_F(TestTcpTransport, MPSCQueue) {
       basis::core::transport::MessageHeader::DataType::MESSAGE, hello.size() + 1);
   strcpy((char *)shared_message->GetMutablePayload().data(), hello.data());
 
+  const std::string channel_name = "test";
   basis::core::containers::SimpleMPSCQueue<std::shared_ptr<MessagePacket>> output_queue;
 
-  // Teardown order: registered_fds (drains tasks) -> thread_pool -> poller -> receiver/output_queue.
+  // Teardown order: registered_fds (drains tasks) -> thread_pool -> poller -> receiver/output_queue/channel_name.
   Epoll poller;
   ThreadPool thread_pool(4);
   ScopedPollerFds registered_fds(poller);
 
-  std::string channel_name = "test";
   auto callback = [&](int fd, std::unique_lock<std::mutex> lock, std::shared_ptr<IncompleteMessagePacket> incomplete) {
     thread_pool.enqueue([&, fd, incomplete = std::move(incomplete), lock = std::move(lock)] {
       spdlog::debug("Running poller callback on {}", fd);
