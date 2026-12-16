@@ -17,8 +17,14 @@ TEST(TestSyncAll, BasicTest) {
     if (maybe_tuple) {
       was_called = true;
       auto &[a, b] = *maybe_tuple;
-      EXPECT_EQ(*a, 'a');
-      EXPECT_EQ(*b, 'b');
+      EXPECT_NE(a, nullptr);
+      EXPECT_NE(b, nullptr);
+      if (a) {
+        EXPECT_EQ(*a, 'a');
+      }
+      if (b) {
+        EXPECT_EQ(*b, 'b');
+      }
     }
   };
 
@@ -98,8 +104,14 @@ TEST(TestSyncAll, TestCached) {
     if (maybe_tuple) {
       was_called = true;
       auto &[a, b] = *maybe_tuple;
-      EXPECT_EQ(*a, 'a');
-      EXPECT_EQ(*b, 'b');
+      EXPECT_NE(a, nullptr);
+      EXPECT_NE(b, nullptr);
+      if (a) {
+        EXPECT_EQ(*a, 'a');
+      }
+      if (b) {
+        EXPECT_EQ(*b, 'b');
+      }
     }
   };
   auto a = std::make_shared<char>('a');

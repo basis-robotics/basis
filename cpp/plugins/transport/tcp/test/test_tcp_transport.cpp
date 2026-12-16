@@ -181,8 +181,11 @@ TEST_F(TestTcpTransport, TestWithManager) {
 
   std::atomic<int> callback_times{0};
   SubscriberCallback<TestProtoStruct> callback = [&](std::shared_ptr<const TestProtoStruct> t) {
-    spdlog::warn("Got TestProtoStruct {{ {} {} {} }}", t->foo(), t->bar(), t->baz());
-    EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *t));
+    EXPECT_NE(t, nullptr);
+    if (t) {
+      spdlog::warn("Got TestProtoStruct {{ {} {} {} }}", t->foo(), t->bar(), t->baz());
+      EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *t));
+    }
     callback_times++;
   };
 
@@ -311,8 +314,11 @@ TEST_F(TestTcpTransport, TestWithProtobuf) {
 
   std::atomic<int> callback_times{0};
   SubscriberCallback<TestProtoStruct> callback = [&](std::shared_ptr<const TestProtoStruct> msg) {
-    spdlog::info("Got the message:\n{}", msg->DebugString());
-    EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *msg));
+    EXPECT_NE(msg, nullptr);
+    if (msg) {
+      spdlog::info("Got the message:\n{}", msg->DebugString());
+      EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *msg));
+    }
 
     callback_times++;
   };
@@ -534,7 +540,7 @@ TEST_F(TestTcpTransport, MPSCQueue) {
   spdlog::info("Testing with one message");
   sender->SendMessage(shared_message);
 
-  EXPECT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(10, 0)), std::nullopt);
+  ASSERT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(10, 0)), std::nullopt);
   EXPECT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
   EXPECT_EQ(output_queue.Size(), 0);
   spdlog::info("Got one message");
@@ -547,7 +553,7 @@ TEST_F(TestTcpTransport, MPSCQueue) {
   std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
   for (int i = 0; i < 10; i++) {
-    EXPECT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(1, 0)), std::nullopt)
+    ASSERT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(1, 0)), std::nullopt)
         << "Failed on message " << i;
   }
   EXPECT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
@@ -662,7 +668,7 @@ TEST_F(TestTcpTransport, Torture) {
   }
 
   EXPECT_EQ(receivers.size(), RECEIVERS_PER_SENDER * SENDER_COUNT);
-  EXPECT_EQ(senders_by_index.size(), SENDER_COUNT);
+  ASSERT_EQ(senders_by_index.size(), SENDER_COUNT);
 
   spdlog::warn("Sending {} messages on each sender", MESSAGES_PER_SENDER);
   for (int message_count = 0; message_count < MESSAGES_PER_SENDER; message_count++) {
