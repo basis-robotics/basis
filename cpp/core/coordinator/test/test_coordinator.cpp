@@ -50,7 +50,7 @@ TEST(TestCoordinator, BasicTest) {
   std::this_thread::sleep_for(std::chrono::milliseconds(10));
   coordinator.Update();
 
-  ASSERT_EQ(coordinator.GetKnownSchemas().size(), 2);
+  EXPECT_EQ(coordinator.GetKnownSchemas().size(), 2);
 
   std::string proto = Serializer::SERIALIZER_ID;
   std::array<std::string, 3> invalids = {proto + ":foo", proto + ":bar", proto + ":baz"};
@@ -61,7 +61,7 @@ TEST(TestCoordinator, BasicTest) {
   std::this_thread::sleep_for(std::chrono::milliseconds(10));
   connector->Update();
 
-  ASSERT_EQ(connector->errors_from_coordinator.size(), 1);
+  EXPECT_EQ(connector->errors_from_coordinator.size(), 1);
 
   connector->errors_from_coordinator.clear();
 
@@ -73,9 +73,9 @@ TEST(TestCoordinator, BasicTest) {
 
   connector->Update();
   spdlog::error("{}", connector->errors_from_coordinator[0]);
-  ASSERT_EQ(connector->errors_from_coordinator.size(), 0);
+  EXPECT_EQ(connector->errors_from_coordinator.size(), 0);
 
-  ASSERT_NE(connector->TryGetSchema(request), nullptr);
+  EXPECT_NE(connector->TryGetSchema(request), nullptr);
 }
 
 // todo: explicitly check that connector and coordinator can consume multiple messages at once
@@ -106,7 +106,7 @@ TEST(TestCoordinator, TestPubSubOrder) {
       // let the transport manager gather any new publishers
       transport_manager.Update();
       auto info = transport_manager.GetTransportManagerInfo();
-      ASSERT_EQ(expected_publishers, info.publishers_size());
+      EXPECT_EQ(expected_publishers, info.publishers_size());
       // send it off to the coordinator
       connector->SendTransportManagerInfo(std::move(info));
       // give the TCP stack time to work
@@ -151,17 +151,17 @@ TEST(TestCoordinator, TestPubSubOrder) {
 
     update(1);
 
-    ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
+    EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
 
     {
       auto after_sub =
           transport_manager.SubscribeRaw("test_struct", callback, &work_thread_pool, nullptr, {});
       update(1);
-      ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 2);
+      EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 2);
       auto send_msg = std::make_shared<const TestRawStruct>();
       test_publisher->Publish(send_msg);
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      ASSERT_EQ(callback_times, 2);
+      EXPECT_EQ(callback_times, 2);
     }
     update(1);
   }

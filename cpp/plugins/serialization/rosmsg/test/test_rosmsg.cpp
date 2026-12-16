@@ -30,7 +30,7 @@ TEST(TestRosMsg, Basic) {
   std_msgs::String test_string_2;
   ros::serialization::deserialize(in, test_string_2);
 
-  ASSERT_EQ(test_string, test_string_2);
+  EXPECT_EQ(test_string, test_string_2);
 }
 
 /**
@@ -46,7 +46,8 @@ TEST(TestRosMsg, TestSerializer) {
   ASSERT_NE(bytes, nullptr);
 
   std::unique_ptr<std_msgs::String> parsed_message = basis::DeserializeFromSpan<std_msgs::String>({bytes.get(), size});
-  ASSERT_EQ(message, *parsed_message);
+  ASSERT_NE(parsed_message, nullptr);
+  EXPECT_EQ(message, *parsed_message);
 }
 
 TEST(TestRosMsg, TestSchema) {
@@ -63,7 +64,7 @@ TEST(TestRosMsg, TestSchema) {
     auto [bytes, size] = basis::SerializeToBytes(message);
     ASSERT_NE(bytes, nullptr);
 
-    ASSERT_NE(RosmsgSerializer::DumpMessageString({bytes.get(), size}, schema.name), std::nullopt);
+    EXPECT_NE(RosmsgSerializer::DumpMessageString({bytes.get(), size}, schema.name), std::nullopt);
   }
   {
     auto schema = basis::plugins::serialization::RosmsgSerializer::DumpSchema<sensor_msgs::PointCloud2>();
@@ -78,6 +79,6 @@ TEST(TestRosMsg, TestSchema) {
     auto [bytes, size] = basis::SerializeToBytes(message);
     ASSERT_NE(bytes, nullptr);
 
-    ASSERT_NE(RosmsgSerializer::DumpMessageString({bytes.get(), size}, schema.name), std::nullopt);
+    EXPECT_NE(RosmsgSerializer::DumpMessageString({bytes.get(), size}, schema.name), std::nullopt);
   }
 }

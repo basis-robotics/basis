@@ -23,7 +23,7 @@ TEST(TestProto, Basic) {
   TestExampleMessage parsed_message;
   parsed_message.ParseFromArray(array.get(), size);
 
-  ASSERT_TRUE(google::protobuf::util::MessageDifferencer::Equals(message, parsed_message));
+  EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(message, parsed_message));
 }
 
 /**
@@ -41,7 +41,8 @@ TEST(TestProto, TestSerializer) {
 
   std::unique_ptr<TestExampleMessage> parsed_message =
       basis::DeserializeFromSpan<TestExampleMessage>({bytes.get(), size});
-  ASSERT_TRUE(google::protobuf::util::MessageDifferencer::Equals(message, *parsed_message));
+  ASSERT_NE(parsed_message, nullptr);
+  EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(message, *parsed_message));
 }
 
 TEST(TestProto, Schema) {
@@ -66,7 +67,7 @@ TEST(TestProto, Schema) {
 
   std::optional<std::string> read_message = ProtobufSerializer::DumpMessageString({bytes.get(), size}, schema.name);
   ASSERT_NE(read_message, std::nullopt);
-  ASSERT_EQ(read_message, written_message.DebugString());
+  EXPECT_EQ(*read_message, written_message.DebugString());
 
   std::optional<std::string> json_str = ProtobufSerializer::DumpMessageJSONString({bytes.get(), size}, schema.name);
   ASSERT_NE(json_str, std::nullopt);
@@ -74,7 +75,7 @@ TEST(TestProto, Schema) {
 
   SchemaTestMessage msg_from_json;
   ASSERT_TRUE(google::protobuf::util::JsonStringToMessage(*json_str, &msg_from_json, {}).ok());
-  ASSERT_TRUE(google::protobuf::util::MessageDifferencer::Equals(written_message, msg_from_json));
+  EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(written_message, msg_from_json));
 }
 
 /**

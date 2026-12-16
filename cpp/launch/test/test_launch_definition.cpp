@@ -62,9 +62,9 @@ groups:
   auto parsed = ParseTemplatedLaunchDefinitionYAMLContents(launch_file, {}, default_parse_state);
   ASSERT_TRUE(parsed);
   basis::launch::LaunchDefinitionDebugFormatter outputter;
-  ASSERT_EQ(LaunchDefinitionToDebugString(*parsed, outputter), LaunchDefinitionToDebugString(basic_definition, outputter));
-  ASSERT_EQ(parsed->processes.at("/").source_file, basic_definition.processes.at("/").source_file);
-  ASSERT_EQ(*parsed, basic_definition);
+  EXPECT_EQ(LaunchDefinitionToDebugString(*parsed, outputter), LaunchDefinitionToDebugString(basic_definition, outputter));
+  EXPECT_EQ(parsed->processes.at("/").source_file, basic_definition.processes.at("/").source_file);
+  EXPECT_EQ(*parsed, basic_definition);
 }
 
 TEST(TestLaunchDefinition, TemplatedArgs) {
@@ -96,23 +96,23 @@ args:
 )" + basic_launch;
 
     auto fail_no_args = ParseTemplatedLaunchDefinitionYAMLContents(with_arg_no_default, {}, default_parse_state);
-    ASSERT_FALSE(fail_no_args);
+    EXPECT_FALSE(fail_no_args);
     auto fail_bad_type = ParseTemplatedLaunchDefinitionYAMLContents(
         with_arg_no_default, std::vector<std::pair<std::string, std::string>>{{"enable_camera", "this_is_not_a_bool"}},
         default_parse_state);
-    ASSERT_FALSE(fail_bad_type);
+    EXPECT_FALSE(fail_bad_type);
 
     auto succeed_true = ParseTemplatedLaunchDefinitionYAMLContents(
         with_arg_no_default, std::vector<std::pair<std::string, std::string>>{{"enable_camera", "TrUe"}},
         default_parse_state);
     ASSERT_TRUE(succeed_true);
-    ASSERT_EQ(*succeed_true, basic_definition);
+    EXPECT_EQ(*succeed_true, basic_definition);
 
     auto succeed_false = ParseTemplatedLaunchDefinitionYAMLContents(
         with_arg_no_default, std::vector<std::pair<std::string, std::string>>{{"enable_camera", "FALSE"}},
         default_parse_state);
     ASSERT_TRUE(succeed_false);
-    ASSERT_EQ(*succeed_false, only_foxglove_definition);
+    EXPECT_EQ(*succeed_false, only_foxglove_definition);
   }
   {
     const std::string with_arg_default = R"(
@@ -124,18 +124,18 @@ args:
 )" + basic_launch;
     auto succeed_default = ParseTemplatedLaunchDefinitionYAMLContents(with_arg_default, {}, default_parse_state);
     ASSERT_TRUE(succeed_default);
-    ASSERT_EQ(*succeed_default, basic_definition);
+    EXPECT_EQ(*succeed_default, basic_definition);
     auto succeed_true = ParseTemplatedLaunchDefinitionYAMLContents(
         with_arg_default, std::vector<std::pair<std::string, std::string>>{{"enable_camera", "TrUe"}},
         default_parse_state);
     ASSERT_TRUE(succeed_true);
-    ASSERT_EQ(*succeed_true, basic_definition);
+    EXPECT_EQ(*succeed_true, basic_definition);
 
     auto succeed_false = ParseTemplatedLaunchDefinitionYAMLContents(
         with_arg_default, std::vector<std::pair<std::string, std::string>>{{"enable_camera", "FALSE"}},
         default_parse_state);
     ASSERT_TRUE(succeed_false);
-    ASSERT_EQ(*succeed_false, only_foxglove_definition);
+    EXPECT_EQ(*succeed_false, only_foxglove_definition);
   }
 }
 
@@ -154,16 +154,16 @@ TEST(TestLaunchDefinition, TestIncludes) {
         break;
       case 1:
       case 2:
-        ASSERT_TRUE(parsed->processes.at("/").units.contains("/foxglove_inner/foxglove")) << i;
+        EXPECT_TRUE(parsed->processes.at("/").units.contains("/foxglove_inner/foxglove")) << i;
         break;
       case 3:
-        ASSERT_TRUE(parsed->processes.at("/").units.contains("/foxglove/foxglove_inner/foxglove")) << i;
+        EXPECT_TRUE(parsed->processes.at("/").units.contains("/foxglove/foxglove_inner/foxglove")) << i;
         break;
       case 4:
         for (auto &[k, v] : parsed->processes) {
           std::cout << k << std::endl;
         }
-        ASSERT_TRUE(parsed->processes.contains("/foxglove/foxglove_inner")) << i;
+        EXPECT_TRUE(parsed->processes.contains("/foxglove/foxglove_inner")) << i;
         // ASSERT_TRUE(parsed->processes.at("/").units.contains("/foxglove/foxglove_inner/foxglove")) << i;
         break;
       }

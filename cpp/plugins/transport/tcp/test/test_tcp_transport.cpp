@@ -90,7 +90,7 @@ TEST_F(TestTcpTransport, NoCoordinator) {
   spdlog::debug("Receive raw bytes");
   char buffer[1024];
   receiver->Receive((std::byte *)buffer, hello.size() + 1, 1);
-  ASSERT_STREQ(buffer, hello.c_str());
+  EXPECT_STREQ(buffer, hello.c_str());
   memset(buffer, 0, sizeof(buffer));
 
   spdlog::debug("Construct and send proper message packet");
@@ -110,21 +110,21 @@ TEST_F(TestTcpTransport, NoCoordinator) {
   spdlog::debug("Validate the header");
   const MessageHeader *header = msg->GetMessageHeader();
   spdlog::debug("Magic is {}{}", std::string_view((char *)header->magic_version, 3), header->magic_version[3]);
-  ASSERT_EQ(memcmp(header->magic_version, std::array<char, 4>{'B', 'A', 'S', 0}.data(), 4), 0);
-  ASSERT_EQ(header->data_size, hello.size() + 1);
-  ASSERT_STREQ((const char *)msg->GetPayload().data(), hello.c_str());
+  EXPECT_EQ(memcmp(header->magic_version, std::array<char, 4>{'B', 'A', 'S', 0}.data(), 4), 0);
+  EXPECT_EQ(header->data_size, hello.size() + 1);
+  EXPECT_STREQ((const char *)msg->GetPayload().data(), hello.c_str());
 
   sender->SendMessage(shared_message);
   sender->SendMessage(shared_message);
   sender->SendMessage(shared_message);
 
-  ASSERT_NE(receiver->ReceiveMessage(1.0), nullptr);
-  ASSERT_NE(receiver->ReceiveMessage(1.0), nullptr);
-  ASSERT_NE(receiver->ReceiveMessage(1.0), nullptr);
+  EXPECT_NE(receiver->ReceiveMessage(1.0), nullptr);
+  EXPECT_NE(receiver->ReceiveMessage(1.0), nullptr);
+  EXPECT_NE(receiver->ReceiveMessage(1.0), nullptr);
   // we've run out of messages
-  ASSERT_EQ(receiver->ReceiveMessage(1.0), nullptr);
+  EXPECT_EQ(receiver->ReceiveMessage(1.0), nullptr);
   sender->SendMessage(shared_message);
-  ASSERT_NE(receiver->ReceiveMessage(1.0), nullptr);
+  EXPECT_NE(receiver->ReceiveMessage(1.0), nullptr);
 }
 
 /**
@@ -146,7 +146,7 @@ TEST_F(TestTcpTransport, TestPublisher) {
 
   std::unique_ptr<TcpReceiver> receiver = SubscribeToPort(port);
 
-  ASSERT_EQ(publisher->CheckForNewSubscriptions(), 1);
+  EXPECT_EQ(publisher->CheckForNewSubscriptions(), 1);
 }
 
 /**
@@ -155,7 +155,7 @@ TEST_F(TestTcpTransport, TestPublisher) {
 TEST_F(TestTcpTransport, TestTransport) {
   TcpTransport transport;
   std::shared_ptr<TransportPublisher> publisher = transport.Advertise("test", {"raw", "int", "", ""});
-  ASSERT_NE(publisher, nullptr);
+  EXPECT_NE(publisher, nullptr);
 }
 
 struct TestStruct {
@@ -181,8 +181,11 @@ TEST_F(TestTcpTransport, TestWithManager) {
 
   std::atomic<int> callback_times{0};
   SubscriberCallback<TestProtoStruct> callback = [&](std::shared_ptr<const TestProtoStruct> t) {
-    spdlog::warn("Got TestProtoStruct {{ {} {} {} }}", t->foo(), t->bar(), t->baz());
-    ASSERT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *t));
+    EXPECT_NE(t, nullptr);
+    if (t) {
+      spdlog::warn("Got TestProtoStruct {{ {} {} {} }}", t->foo(), t->bar(), t->baz());
+      EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *t));
+    }
     callback_times++;
   };
 
@@ -209,14 +212,14 @@ TEST_F(TestTcpTransport, TestWithManager) {
 
   transport_manager.Update();
 
-  ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
+  EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
   test_publisher->Publish(send_msg);
   // auto string_publisher = transport_manager.Advertise("test_string");
   // ASSERT_NE(publisher, nullptr);
 
   auto recv_msg = receiver->ReceiveMessage(1.0);
   // Ensure we have a message
-  ASSERT_NE(recv_msg, nullptr);
+  EXPECT_NE(recv_msg, nullptr);
 
   // TODO: reenable these
   // Ensure we didn't accidentally invoke the inproc transport
@@ -247,16 +250,16 @@ TEST_F(TestTcpTransport, TestWithManager) {
   auto &pub_info = transport_manager.GetLastPublisherInfo();
   transport_manager.Update();
 
-  ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 4);
+  EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 4);
 
   std::array<std::shared_ptr<SubscriberBase>, 3> subscribers = {queue_subscriber, immediate_subscriber,
                                                                 immediate_raw_subscriber};
 
-  ASSERT_EQ(queue_subscriber->GetPublisherCount(), 1);
-  ASSERT_EQ(immediate_subscriber->GetPublisherCount(), 1);
+  EXPECT_EQ(queue_subscriber->GetPublisherCount(), 1);
+  EXPECT_EQ(immediate_subscriber->GetPublisherCount(), 1);
 
   transport_manager.Update();
-  ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 4);
+  EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 4);
 
   // todo: why do we have to manually connect this? the transport manager should be doing this
   for (auto &subscriber : subscribers) {
@@ -264,11 +267,11 @@ TEST_F(TestTcpTransport, TestWithManager) {
     subscriber->HandlePublisherInfo(pub_info);
     subscriber->HandlePublisherInfo(pub_info);
     subscriber->HandlePublisherInfo(pub_info);
-    ASSERT_EQ(subscriber->GetPublisherCount(), 1);
+    EXPECT_EQ(subscriber->GetPublisherCount(), 1);
   }
 
   transport_manager.Update();
-  ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 4);
+  EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 4);
 
   test_publisher->Publish(send_msg);
 
@@ -276,16 +279,16 @@ TEST_F(TestTcpTransport, TestWithManager) {
   std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
   // Check immediate subscriber
-  ASSERT_EQ(callback_times, 1);
+  EXPECT_EQ(callback_times, 1);
 
   // Check queue subscriber
   auto event = overall_queue->Pop(basis::core::Duration::FromSecondsNanoseconds(10, 0));
   ASSERT_NE(event, std::nullopt);
   (*event)();
-  ASSERT_EQ(callback_times, 2);
+  EXPECT_EQ(callback_times, 2);
 
   // Check raw subscriber
-  ASSERT_EQ(raw_callback_times, 1);
+  EXPECT_EQ(raw_callback_times, 1);
 }
 
 TEST_F(TestTcpTransport, TestWithProtobuf) {
@@ -311,8 +314,11 @@ TEST_F(TestTcpTransport, TestWithProtobuf) {
 
   std::atomic<int> callback_times{0};
   SubscriberCallback<TestProtoStruct> callback = [&](std::shared_ptr<const TestProtoStruct> msg) {
-    spdlog::info("Got the message:\n{}", msg->DebugString());
-    ASSERT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *msg));
+    EXPECT_NE(msg, nullptr);
+    if (msg) {
+      spdlog::info("Got the message:\n{}", msg->DebugString());
+      EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(*send_msg, *msg));
+    }
 
     callback_times++;
   };
@@ -328,13 +334,13 @@ TEST_F(TestTcpTransport, TestWithProtobuf) {
 #endif
   transport_manager.Update();
 
-  ASSERT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
+  EXPECT_EQ(test_publisher->GetTransportSubscriberCount(), 1);
 
   test_publisher->Publish(send_msg);
 
   // TODO: handy dandy condition variable wrapper to not have to wait here
   std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  ASSERT_EQ(callback_times, 1);
+  EXPECT_EQ(callback_times, 1);
 
   // TODO: send garbage data, ensure that we correctly don't get a callback
 }
@@ -366,10 +372,12 @@ TEST_F(TestTcpTransport, Poll) {
     case TcpReceiver::ReceiveStatus::DONE: {
       spdlog::debug("TcpReceiver Got full message");
       auto msg = incomplete.GetCompletedMessage();
-      ASSERT_NE(msg, nullptr);
-      spdlog::info("{}", spdlog::to_hex(msg->GetPacket()));
-      spdlog::info("{}", (const char *)msg->GetPayload().data());
-      ASSERT_STREQ((const char *)msg->GetPayload().data(), hello.c_str());
+      EXPECT_NE(msg, nullptr);
+      if (msg) {
+        spdlog::info("{}", spdlog::to_hex(msg->GetPacket()));
+        spdlog::info("{}", (const char *)msg->GetPayload().data());
+        EXPECT_STREQ((const char *)msg->GetPayload().data(), hello.c_str());
+      }
 
       // TODO: peek
       break;
@@ -433,9 +441,12 @@ TEST_F(TestTcpTransport, ThreadPool) {
       case TcpReceiver::ReceiveStatus::DONE: {
         spdlog::debug("TcpReceiver Got full message");
         auto msg = incomplete.GetCompletedMessage();
-        std::string expected_msg = "Hello, World! ";
-        expected_msg += channel_name;
-        ASSERT_STREQ((char *)msg->GetPayload().data(), expected_msg.c_str());
+        EXPECT_NE(msg, nullptr);
+        if (msg) {
+          std::string expected_msg = "Hello, World! ";
+          expected_msg += channel_name;
+          EXPECT_STREQ((char *)msg->GetPayload().data(), expected_msg.c_str());
+        }
         // TODO: peek
         break;
       }
@@ -455,7 +466,7 @@ TEST_F(TestTcpTransport, ThreadPool) {
     });
   };
 
-  ASSERT_TRUE(poller.AddFd(receiver->GetSocket().GetFd(), callback));
+  EXPECT_TRUE(poller.AddFd(receiver->GetSocket().GetFd(), callback));
 }
 
 /**
@@ -525,13 +536,13 @@ TEST_F(TestTcpTransport, MPSCQueue) {
 
   ASSERT_TRUE(poller.AddFd(receiver->GetSocket().GetFd(),
                            std::bind(callback, std::placeholders::_1, std::make_shared<IncompleteMessagePacket>())));
-  ASSERT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
+  EXPECT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
   spdlog::info("Testing with one message");
   sender->SendMessage(shared_message);
 
   ASSERT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(10, 0)), std::nullopt);
-  ASSERT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
-  ASSERT_EQ(output_queue.Size(), 0);
+  EXPECT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
+  EXPECT_EQ(output_queue.Size(), 0);
   spdlog::info("Got one message");
 
   spdlog::info("Testing with 10 messages");
@@ -545,7 +556,7 @@ TEST_F(TestTcpTransport, MPSCQueue) {
     ASSERT_NE(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(1, 0)), std::nullopt)
         << "Failed on message " << i;
   }
-  ASSERT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
+  EXPECT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
 }
 
 TEST_F(TestTcpTransport, Torture) {
@@ -581,9 +592,12 @@ TEST_F(TestTcpTransport, Torture) {
       case TcpReceiver::ReceiveStatus::DONE: {
         spdlog::debug("TcpReceiver Got full message");
         auto msg = incomplete->GetCompletedMessage();
-        std::string expected_msg = "Hello, World! ";
-        expected_msg += channel_name;
-        ASSERT_STREQ((char *)msg->GetPayload().data(), expected_msg.c_str());
+        EXPECT_NE(msg, nullptr);
+        if (msg) {
+          std::string expected_msg = "Hello, World! ";
+          expected_msg += channel_name;
+          EXPECT_STREQ((char *)msg->GetPayload().data(), expected_msg.c_str());
+        }
         // OutputQueueEvent event = {
         //     .topic_name = channel_name, .packet = std::move(msg), .callback = TypeErasedSubscriberCallback()};
         //  todo
@@ -653,7 +667,7 @@ TEST_F(TestTcpTransport, Torture) {
     senders_by_index.emplace_back(std::move(senders));
   }
 
-  ASSERT_EQ(receivers.size(), RECEIVERS_PER_SENDER * SENDER_COUNT);
+  EXPECT_EQ(receivers.size(), RECEIVERS_PER_SENDER * SENDER_COUNT);
   ASSERT_EQ(senders_by_index.size(), SENDER_COUNT);
 
   spdlog::warn("Sending {} messages on each sender", MESSAGES_PER_SENDER);
@@ -669,7 +683,7 @@ TEST_F(TestTcpTransport, Torture) {
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   spdlog::warn("Done waiting, queue size is {}", overall_queue->Size());
 
-  ASSERT_EQ(overall_queue->Size(), MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT);
+  EXPECT_EQ(overall_queue->Size(), MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT);
 
   std::unordered_map<std::string, size_t> counts;
 
@@ -684,7 +698,7 @@ TEST_F(TestTcpTransport, Torture) {
   }
 
   for (auto p : counts) {
-    ASSERT_EQ(p.second, MESSAGES_PER_SENDER * SENDER_COUNT);
+    EXPECT_EQ(p.second, MESSAGES_PER_SENDER * SENDER_COUNT);
   }
   spdlog::warn("Processed {} sends", MESSAGES_PER_SENDER * RECEIVERS_PER_SENDER * SENDER_COUNT);
 
@@ -730,7 +744,7 @@ TEST(TestIntegration, TcpAndInproc) {
       "test_tcp_inproc",
       [&num_recv, &send_msg](std::shared_ptr<const TestStruct> recv_msg) {
         // Ensure this came over the shared transport
-        ASSERT_EQ(send_msg.get(), recv_msg.get());
+        EXPECT_EQ(send_msg.get(), recv_msg.get());
         num_recv++;
       },
       &work_thread_pool);
@@ -739,5 +753,5 @@ TEST(TestIntegration, TcpAndInproc) {
   publisher->Publish(send_msg);
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   // Ensure that we don't get double subscribed - once for the inproc once for the tcp
-  ASSERT_EQ(num_recv, 1);
+  EXPECT_EQ(num_recv, 1);
 }

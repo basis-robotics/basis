@@ -58,12 +58,12 @@ TEST(TestUnitGeneration, TestAllHandler) {
       [&](auto output) { pub_callback_called = true; });
   auto cbs = CreateCallbacks(pubsub);
   std::get<0>(cbs)(std::make_shared<const ::TimeTest>());
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<1>(cbs)(
       std::make_shared<const sensor_msgs::Image>());
-  ASSERT_TRUE(callback_called);
-  ASSERT_TRUE(pub_callback_called);
+  EXPECT_TRUE(callback_called);
+  EXPECT_TRUE(pub_callback_called);
 }
 // Check that we set up field sync correcty
 static_assert(is_instance_of_v<unit::test_unit::StereoMatch::Synchronizer,
@@ -98,14 +98,14 @@ TEST(TestUnitGeneration, TestFieldHandler) {
   b->header.stamp.sec = 2;
 
   std::get<0>(cbs)(b);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<1>(cbs)(a);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<1>(cbs)(b);
-  ASSERT_TRUE(callback_called);
-  ASSERT_TRUE(pub_callback_called);
+  EXPECT_TRUE(callback_called);
+  EXPECT_TRUE(pub_callback_called);
 }
 
 // TODO: check specifically against approximate field sync (template magic is
@@ -146,14 +146,14 @@ TEST(TestUnitGeneration, TestApproxHandler) {
   p_a->header.stamp.sec = 1;
 
   std::get<0>(cbs)(v_a);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<1>(cbs)(p_a);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<0>(cbs)(v_b);
-  ASSERT_TRUE(callback_called);
-  ASSERT_TRUE(pub_callback_called);
+  EXPECT_TRUE(callback_called);
+  EXPECT_TRUE(pub_callback_called);
 }
 
 static_assert(is_instance_of_v<unit::test_unit::TestEqualOptions::Synchronizer,
@@ -238,23 +238,23 @@ TEST(TestUnitGeneration, TestEqualOptions) {
   b->header.stamp.sec = 2;
 
   std::get<0>(cbs)(b);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<1>(cbs)(a);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
   std::get<1>(cbs)(b);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
 
   std::get<3>(cbs)(std::make_shared<TestEmptyEvent>());
-  ASSERT_TRUE(callback_called);
-  ASSERT_TRUE(pub_callback_called);
-  ASSERT_EQ(gotten_input.buffered_non_optional.size(), 1);
-  ASSERT_EQ(gotten_input.optional_but_sync, nullptr);
-  ASSERT_EQ(gotten_input.optional, nullptr);
-  ASSERT_NE(gotten_input.required_a, nullptr);
-  ASSERT_NE(gotten_input.required_b, nullptr);
+  EXPECT_TRUE(callback_called);
+  EXPECT_TRUE(pub_callback_called);
+  EXPECT_EQ(gotten_input.buffered_non_optional.size(), 1);
+  EXPECT_EQ(gotten_input.optional_but_sync, nullptr);
+  EXPECT_EQ(gotten_input.optional, nullptr);
+  EXPECT_NE(gotten_input.required_a, nullptr);
+  EXPECT_NE(gotten_input.required_b, nullptr);
   callback_called = false;
   pub_callback_called = false;
   gotten_input = {};
@@ -265,30 +265,30 @@ TEST(TestUnitGeneration, TestEqualOptions) {
   std::get<3>(cbs)(std::make_shared<TestEmptyEvent>());
   std::get<3>(cbs)(std::make_shared<TestEmptyEvent>());
   std::get<3>(cbs)(std::make_shared<TestEmptyEvent>());
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
 
   std::get<4>(cbs)(b);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
 
   std::get<5>(cbs)(a);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
 
   std::get<0>(cbs)(b);
-  ASSERT_FALSE(callback_called);
-  ASSERT_FALSE(pub_callback_called);
+  EXPECT_FALSE(callback_called);
+  EXPECT_FALSE(pub_callback_called);
 
   std::get<1>(cbs)(b);
-  ASSERT_TRUE(callback_called);
-  ASSERT_TRUE(pub_callback_called);
-  ASSERT_EQ(gotten_input.buffered_optional.size(), 2);
-  ASSERT_EQ(gotten_input.buffered_non_optional.size(), 3);
-  ASSERT_NE(gotten_input.optional_but_sync, nullptr);
-  ASSERT_NE(gotten_input.optional, nullptr);
-  ASSERT_NE(gotten_input.required_a, nullptr);
-  ASSERT_NE(gotten_input.required_b, nullptr);
+  EXPECT_TRUE(callback_called);
+  EXPECT_TRUE(pub_callback_called);
+  EXPECT_EQ(gotten_input.buffered_optional.size(), 2);
+  EXPECT_EQ(gotten_input.buffered_non_optional.size(), 3);
+  EXPECT_NE(gotten_input.optional_but_sync, nullptr);
+  EXPECT_NE(gotten_input.optional, nullptr);
+  EXPECT_NE(gotten_input.required_a, nullptr);
+  EXPECT_NE(gotten_input.required_b, nullptr);
 }
 
 // Test that "magic" conversion from an inproc type to a message type works
@@ -314,12 +314,12 @@ TEST(TestUnitGeneration, TestInprocType) {
   unit.Update(nullptr, basis::core::Duration::FromSeconds(0.1));
 
   // dual subscriber gets it, uses the original type without conversion
-  ASSERT_TRUE(unit.test_inproc_either_variant_executed);
-  ASSERT_EQ(unit.test_inproc_variant_index, basis::MessageVariant::INPROC_TYPE_MESSAGE);
+  EXPECT_TRUE(unit.test_inproc_either_variant_executed);
+  EXPECT_EQ(unit.test_inproc_variant_index, basis::MessageVariant::INPROC_TYPE_MESSAGE);
   // and both types of subscriber get it
-  ASSERT_TRUE(unit.test_inproc_only_message_executed);
-  ASSERT_TRUE(unit.test_inproc_only_inproc_executed);
-  ASSERT_FALSE(unit.test_inproc_accumulated_input_executed);
+  EXPECT_TRUE(unit.test_inproc_only_message_executed);
+  EXPECT_TRUE(unit.test_inproc_only_inproc_executed);
+  EXPECT_FALSE(unit.test_inproc_accumulated_input_executed);
   reset();
 
   //////////////////////////////////////////////////////////////////
@@ -329,13 +329,13 @@ TEST(TestUnitGeneration, TestInprocType) {
   unit.Update(nullptr, basis::core::Duration::FromSeconds(0.1));
 
   // dual subscriber gets it, uses the original type without conversion
-  ASSERT_TRUE(unit.test_inproc_either_variant_executed);
-  ASSERT_EQ(unit.test_inproc_variant_index, basis::MessageVariant::INPROC_TYPE_MESSAGE);
+  EXPECT_TRUE(unit.test_inproc_either_variant_executed);
+  EXPECT_EQ(unit.test_inproc_variant_index, basis::MessageVariant::INPROC_TYPE_MESSAGE);
   // Because this publisher doesn't know about the conversion, the regular typed subscriber doesn't get it
-  ASSERT_FALSE(unit.test_inproc_only_message_executed);
+  EXPECT_FALSE(unit.test_inproc_only_message_executed);
   // but obviously the inproc one does
-  ASSERT_TRUE(unit.test_inproc_only_inproc_executed);
-  ASSERT_FALSE(unit.test_inproc_accumulated_input_executed);
+  EXPECT_TRUE(unit.test_inproc_only_inproc_executed);
+  EXPECT_FALSE(unit.test_inproc_accumulated_input_executed);
   reset();
 
   //////////////////////////////////////////////////////////////////
@@ -345,11 +345,11 @@ TEST(TestUnitGeneration, TestInprocType) {
   unit.Update(nullptr, basis::core::Duration::FromSeconds(0.1));
 
   // Same thing, but opposite
-  ASSERT_TRUE(unit.test_inproc_either_variant_executed);
-  ASSERT_EQ(unit.test_inproc_variant_index, basis::MessageVariant::TYPE_MESSAGE);
-  ASSERT_TRUE(unit.test_inproc_only_message_executed);
-  ASSERT_FALSE(unit.test_inproc_only_inproc_executed);
-  ASSERT_FALSE(unit.test_inproc_accumulated_input_executed);
+  EXPECT_TRUE(unit.test_inproc_either_variant_executed);
+  EXPECT_EQ(unit.test_inproc_variant_index, basis::MessageVariant::TYPE_MESSAGE);
+  EXPECT_TRUE(unit.test_inproc_only_message_executed);
+  EXPECT_FALSE(unit.test_inproc_only_inproc_executed);
+  EXPECT_FALSE(unit.test_inproc_accumulated_input_executed);
   reset();
   
   //////////////////////////////////////////////////////////////////
@@ -359,10 +359,10 @@ TEST(TestUnitGeneration, TestInprocType) {
   unit.Update(nullptr, basis::core::Duration::FromSeconds(0.1));
 
   // Nothing should execute
-  ASSERT_FALSE(unit.test_inproc_either_variant_executed);
-  ASSERT_FALSE(unit.test_inproc_only_message_executed);
-  ASSERT_FALSE(unit.test_inproc_only_inproc_executed);
-  ASSERT_FALSE(unit.test_inproc_accumulated_input_executed);
+  EXPECT_FALSE(unit.test_inproc_either_variant_executed);
+  EXPECT_FALSE(unit.test_inproc_only_message_executed);
+  EXPECT_FALSE(unit.test_inproc_only_inproc_executed);
+  EXPECT_FALSE(unit.test_inproc_accumulated_input_executed);
   reset();
 
   //////////////////////////////////////////////////////////////////
@@ -370,25 +370,25 @@ TEST(TestUnitGeneration, TestInprocType) {
   auto accumulate_trigger_pub = inproc_transport.Advertise<bool>("/inproc_test_accumulate_trigger", nullptr);
   accumulate_trigger_pub->Publish(std::make_shared<bool>());
   unit.Update(nullptr, basis::core::Duration::FromSeconds(0.1));
-  ASSERT_TRUE(unit.test_inproc_accumulated_input_executed);
+  EXPECT_TRUE(unit.test_inproc_accumulated_input_executed);
   // We've published three messages
   ASSERT_EQ(unit.test_inproc_accumulated_input.size(), 3);
-  ASSERT_EQ(unit.test_inproc_accumulated_input[0].index(), basis::MessageVariant::INPROC_TYPE_MESSAGE);
-  ASSERT_EQ(unit.test_inproc_accumulated_input[1].index(), basis::MessageVariant::INPROC_TYPE_MESSAGE);
-  ASSERT_EQ(unit.test_inproc_accumulated_input[2].index(), basis::MessageVariant::TYPE_MESSAGE);
+  EXPECT_EQ(unit.test_inproc_accumulated_input[0].index(), basis::MessageVariant::INPROC_TYPE_MESSAGE);
+  EXPECT_EQ(unit.test_inproc_accumulated_input[1].index(), basis::MessageVariant::INPROC_TYPE_MESSAGE);
+  EXPECT_EQ(unit.test_inproc_accumulated_input[2].index(), basis::MessageVariant::TYPE_MESSAGE);
   
 
   //////////////////////////////////////////////////////////////////
   // Check that we don't convert unless we actually have a reason to.
   // This could be due to the recorder or due to a subscription to the other type, in this case we have neither
   auto dont_convert = std::make_shared<TimeTestInproc>();
-  ASSERT_FALSE(dont_convert->ran_conversion_function);
+  EXPECT_FALSE(dont_convert->ran_conversion_function);
   auto avoid_pointless_conversion_pub = inproc_transport.Advertise<TimeTestInproc>("/inproc_test_avoid_conversion", nullptr);
   avoid_pointless_conversion_pub->Publish(dont_convert);
   unit.Update(nullptr, basis::core::Duration::FromSeconds(0.1));
   // Ensure that we both ran the callback and _didnt_ run the conversion function
-  ASSERT_TRUE(unit.test_inproc_avoid_pointless_conversion_executed);
-  ASSERT_FALSE(dont_convert->ran_conversion_function);
+  EXPECT_TRUE(unit.test_inproc_avoid_pointless_conversion_executed);
+  EXPECT_FALSE(dont_convert->ran_conversion_function);
   
   // For the future, it would be useful to excercise the TCP layer and recording bits of this
 }

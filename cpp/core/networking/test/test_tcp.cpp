@@ -9,18 +9,18 @@ TEST(TcpListenSocket, TestAcceptTimeout) {
   auto maybe_listen_socket = TcpListenSocket::Create(4242);
   ASSERT_TRUE(maybe_listen_socket.has_value());
   TcpListenSocket socket{std::move(maybe_listen_socket.value())};
-  ASSERT_NE(socket.GetFd(), -1);
+  EXPECT_NE(socket.GetFd(), -1);
   auto maybe_client = socket.Accept(1);
   ASSERT_FALSE(maybe_client.has_value());
   auto error = maybe_client.error();
-  ASSERT_EQ(error.first, Socket::ErrorSource::TIMEOUT);
+  EXPECT_EQ(error.first, Socket::ErrorSource::TIMEOUT);
 }
 
 TEST(TcpListenSocket, TestAcceptSuccess) {
   auto maybe_listen_socket = TcpListenSocket::Create(4242);
   ASSERT_TRUE(maybe_listen_socket.has_value());
   TcpListenSocket socket{std::move(maybe_listen_socket.value())};
-  ASSERT_NE(socket.GetFd(), -1);
+  EXPECT_NE(socket.GetFd(), -1);
 
   auto maybe_client_socket = TcpSocket::Connect("127.0.0.1", 4242);
   ASSERT_TRUE(maybe_client_socket.has_value());
@@ -38,7 +38,7 @@ TEST(TcpListenSocket, TestAcceptSuccess) {
 
   server_socket.RecvInto(buffer, 1024);
 
-  ASSERT_STREQ(buffer, message.c_str());
+  EXPECT_STREQ(buffer, message.c_str());
 
   const std::string response = "Goodbye, World!";
 
@@ -48,5 +48,5 @@ TEST(TcpListenSocket, TestAcceptSuccess) {
 
   client_socket.RecvInto(buffer, 1024);
 
-  ASSERT_STREQ(buffer, response.c_str());
+  EXPECT_STREQ(buffer, response.c_str());
 }

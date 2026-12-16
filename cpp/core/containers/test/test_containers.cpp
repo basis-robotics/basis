@@ -136,7 +136,7 @@ TEST_F(SubscriberQueueTest, PopTimeoutReturnsEmptyOptional) {
   // Pop from an empty queue with zero sleep duration
   auto callback_opt = overall_queue->Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0));
   // Should return an empty optional
-  ASSERT_FALSE(callback_opt.has_value());
+  EXPECT_FALSE(callback_opt.has_value());
 }
 
 TEST_F(SubscriberQueueTest, ConcurrentAccess) {
@@ -212,5 +212,5 @@ TEST_F(SubscriberQueueTest, ZeroLimit) {
 
   // Check that no callbacks were called
   auto called_ids = callback_mock->GetCalledIds();
-  ASSERT_EQ(called_ids.size(), 2);
+  EXPECT_EQ(called_ids.size(), 2);
 }
