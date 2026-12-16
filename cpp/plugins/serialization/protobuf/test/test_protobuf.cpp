@@ -66,8 +66,8 @@ TEST(TestProto, Schema) {
   ASSERT_TRUE(ProtobufSerializer::LoadSchema(schema.name, schema.schema));
 
   std::optional<std::string> read_message = ProtobufSerializer::DumpMessageString({bytes.get(), size}, schema.name);
-  EXPECT_NE(read_message, std::nullopt);
-  EXPECT_EQ(read_message, written_message.DebugString());
+  ASSERT_NE(read_message, std::nullopt);
+  EXPECT_EQ(*read_message, written_message.DebugString());
 
   std::optional<std::string> json_str = ProtobufSerializer::DumpMessageJSONString({bytes.get(), size}, schema.name);
   ASSERT_NE(json_str, std::nullopt);
