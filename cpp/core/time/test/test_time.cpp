@@ -8,22 +8,22 @@ struct TestTime : public MonotonicTime {};
 
 TEST(TestTime, TestConversions) {
   RealTimeDuration invalid;
-  ASSERT_FALSE(invalid.IsValid());
+  EXPECT_FALSE(invalid.IsValid());
 
   RealTimeDuration one_sec = RealTimeDuration::FromSeconds(1.0);
-  ASSERT_TRUE(one_sec.IsValid());
-  ASSERT_EQ(one_sec.nsecs, 1000000000);
-  ASSERT_EQ(one_sec.ToSeconds(), 1.0);
+  EXPECT_TRUE(one_sec.IsValid());
+  EXPECT_EQ(one_sec.nsecs, 1000000000);
+  EXPECT_EQ(one_sec.ToSeconds(), 1.0);
 
   RealTimeDuration minus_one_sec = RealTimeDuration::FromSeconds(-1.0);
-  ASSERT_TRUE(minus_one_sec.IsValid());
-  ASSERT_EQ(minus_one_sec.nsecs, -1000000000);
-  ASSERT_EQ(minus_one_sec.ToSeconds(), -1.0);
+  EXPECT_TRUE(minus_one_sec.IsValid());
+  EXPECT_EQ(minus_one_sec.nsecs, -1000000000);
+  EXPECT_EQ(minus_one_sec.ToSeconds(), -1.0);
 
   RealTimeDuration minus_10_25 = RealTimeDuration::FromSeconds(-10.25);
-  ASSERT_TRUE(minus_10_25.IsValid());
-  ASSERT_EQ(minus_10_25.nsecs, -10250000000);
-  ASSERT_EQ(minus_10_25.ToSeconds(), -10.25);
+  EXPECT_TRUE(minus_10_25.IsValid());
+  EXPECT_EQ(minus_10_25.nsecs, -10250000000);
+  EXPECT_EQ(minus_10_25.ToSeconds(), -10.25);
 
   // Test a bunch of numbers here
   for (int i = -10000000; i < 10000001; i++) {
@@ -50,15 +50,15 @@ TEST(TestTime, TestConversions) {
     // clang-format on
 
     right_now.nsecs = now_total_nsecs;
-    ASSERT_FLOAT_EQ(right_now.ToSeconds(), now_double);
+    EXPECT_FLOAT_EQ(right_now.ToSeconds(), now_double);
     std::pair<uint32_t, uint32_t> now_ros(now_secs, now_nsecs);
-    ASSERT_EQ(right_now.ToRosTime(), now_ros);
+    EXPECT_EQ(right_now.ToRosTime(), now_ros);
 
     timeval now_tv = {.tv_sec = now_secs, .tv_usec = now_nsecs * (std::nano::den / std::micro::den)};
 
     timeval converted_timeval = right_now.ToTimeval();
-    ASSERT_EQ(converted_timeval.tv_sec, now_tv.tv_sec);
-    ASSERT_EQ(converted_timeval.tv_usec, now_tv.tv_usec);
+    EXPECT_EQ(converted_timeval.tv_sec, now_tv.tv_sec);
+    EXPECT_EQ(converted_timeval.tv_usec, now_tv.tv_usec);
   }
 }
 

@@ -15,13 +15,13 @@ TEST(Inproc, PubSub) {
   std::atomic<int> num_recv = 0;
 
   auto subscriber = coordinator.Subscribe(
-      "topic", [&num_recv](const MessageEvent<int> &message) { GTEST_ASSERT_EQ(*message.message, num_recv++); }, nullptr);
+      "topic", [&num_recv](const MessageEvent<int> &message) { EXPECT_EQ(*message.message, num_recv++); }, nullptr);
 
   for (int i = 0; i < 10; i++) {
     publisher->Publish(std::make_shared<int>(i));
   }
 
-  GTEST_ASSERT_EQ(num_recv, 10);
+  EXPECT_EQ(num_recv, 10);
 }
 
 TEST(Inproc, PubSubWait) {
@@ -33,7 +33,7 @@ TEST(Inproc, PubSubWait) {
   std::atomic<int> num_recv = 0;
 
   auto subscriber = coordinator.Subscribe(
-      "topic", [&num_recv](const MessageEvent<int> &message) { ASSERT_EQ(*message.message, num_recv++); }, nullptr);
+      "topic", [&num_recv](const MessageEvent<int> &message) { EXPECT_EQ(*message.message, num_recv++); }, nullptr);
 
   std::thread pub_thread([&]() {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -44,7 +44,7 @@ TEST(Inproc, PubSubWait) {
 
   pub_thread.join();
 
-  GTEST_ASSERT_EQ(num_recv, 10);
+  EXPECT_EQ(num_recv, 10);
 }
 
 struct TestStruct {
@@ -67,5 +67,5 @@ TEST(TransportManager, Basic) {
       "InprocTransport", [&num_recv](std::shared_ptr<const TestStruct>) { num_recv++; }, &work_thread_pool);
 
   publisher->Publish(std::make_shared<TestStruct>());
-  ASSERT_EQ(num_recv, 1);
+  EXPECT_EQ(num_recv, 1);
 }

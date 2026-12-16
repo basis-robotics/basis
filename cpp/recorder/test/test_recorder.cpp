@@ -99,13 +99,13 @@ public:
       auto stats = reader.statistics();
       ASSERT_NE(stats, std::nullopt);
 
-      ASSERT_EQ(stats->channelMessageCounts.size(), counts.size());
+      EXPECT_EQ(stats->channelMessageCounts.size(), counts.size());
 
       const auto channels = reader.channels();
 
       for (const auto &[channel_id, count] : stats->channelMessageCounts) {
         const std::string &topic = channels.at(channel_id)->topic;
-        ASSERT_EQ(counts[topic], count);
+        EXPECT_EQ(counts[topic], count);
       }
       // TODO: it would be even better to compare the message contents, but want to have a proper reader class first
     }
