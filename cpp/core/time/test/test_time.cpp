@@ -63,3 +63,38 @@ TEST(TestTime, TestConversions) {
 }
 
 } // namespace basis::core
+
+#include <csignal>
+#include <pthread.h>
+#include <thread>
+
+namespace basis::core {
+
+static void NoopSigHandler(int) {}
+
+TEST(TestTime, SleepUntilResumesAfterEINTR) {
+  struct sigaction sa {};
+  sa.sa_handler = NoopSigHandler;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = 0; // No SA_RESTART
+  struct sigaction old_sa {};
+  ASSERT_EQ(sigaction(SIGUSR1, &sa, &old_sa), 0);
+
+  pthread_t main_tid = pthread_self();
+  std::thread signaler([main_tid]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    pthread_kill(main_tid, SIGUSR1);
+  });
+
+  auto start = MonotonicTime::Now();
+  auto target = start + Duration::FromSeconds(0.1);
+  target.SleepUntil(0);
+  auto elapsed = MonotonicTime::Now() - start;
+
+  signaler.join();
+  sigaction(SIGUSR1, &old_sa, nullptr);
+
+  EXPECT_GE(elapsed.ToSeconds(), 0.08);
+}
+
+} // namespace basis::core
