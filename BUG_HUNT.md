@@ -24,6 +24,11 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 16 | Networking | `TcpSocket::Connect` leaks `addrinfo` (`freeaddrinfo`) on `socket()` failure | Low | — |
 | 17 | Python / Codegen | `generate_unit.py` generates invalid C++ identifiers for topics starting with a digit | Low | — |
 | 18 | Python / Codegen | `generate_unit.py` crashes with `ValueError` if `io['type']` lacks `:` | Low | — |
+| 19 | Launch / UX | `FindUnit` hardcodes `/opt/basis/unit/` (local builds cannot run `basis launch`) | High | `basis launch launch_two_process.yaml` |
+| 20 | Launch / CLI | `basis launch --mermaid` crashes with `SIGABRT` when a unit is missing | Medium | `basis launch --mermaid launch_two_process.yaml` |
+| 21 | Launch / CLI | `basis launch --process <unknown>` crashes with `SIGABRT` (`std::out_of_range`) | Medium | `TestLaunchDefinition.NonexistentProcessFilterDoesNotThrow` |
+| 22 | Replayer / CLI | `replay` always exits `0` even when `Replayer::Run()` fails | Medium | `replay /tmp/empty.mcap` |
+| 23 | Launch | `LaunchWithProcessForks` ignores `SIGTERM`; `readlink` return unchecked | Medium | — |
 
 ---
 
@@ -126,3 +131,34 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **Where**: `python/unit/generate_unit.py` (line 74)
 - **Severity**: Low
 - **What's wrong**: `type_serializer, cpp_type = io['type'].split(':', 1)` raises an unhandled `ValueError` if `io['type']` does not contain a colon.
+
+### 19. `FindUnit` hardcodes `/opt/basis/unit/`, breaking local `basis launch`
+- **Where**: `cpp/launch/src/launch.cpp` (lines 43–53)
+- **Severity**: High
+- **What's wrong**: `FindUnit()` only checks `/opt/basis/unit/<name>.unit.so`. There is no environment variable (such as `BASIS_UNIT_PATH`) or working-directory/build-directory fallback. Any user building a project locally (like `basis-examples/cpp/simple_pub_sub`) cannot run `basis launch` without installing into `/opt/basis/unit/`.
+- **Reproducer**: Run `basis launch launch/launch_two_process.yaml` from `basis-examples/cpp/simple_pub_sub` (`Failed to find unit type simple_pub`).
+
+### 20. `basis launch --mermaid` crashes with `SIGABRT` on missing unit
+- **Where**: `cpp/launch/src/mermaid_formatter.cpp` (lines 15–19)
+- **Severity**: Medium
+- **What's wrong**: When `FindUnit()` fails, `LaunchDefinitionMermaidFormatter::FormatUnit()` throws an uncaught `std::runtime_error`, aborting the process (`EXIT=134`) with a stack trace instead of printing a clean error and exiting `1`.
+- **Reproducer**: Run `basis launch --mermaid launch/launch_two_process.yaml` without units installed in `/opt/basis/unit/`.
+
+### 21. `basis launch --process <unknown>` crashes with `SIGABRT`
+- **Where**: `cpp/launch/src/launch.cpp` (line 358)
+- **Severity**: Medium
+- **What's wrong**: `LaunchYamlDefinition` calls `launch.processes.at(context.process_filter)` without checking if the key exists, throwing an uncaught `std::out_of_range` (`SIGABRT`).
+- **Reproducer**: `TestLaunchDefinition.NonexistentProcessFilterDoesNotThrow` in `cpp/launch/test/test_launch_definition.cpp` (fails: throws `std::out_of_range`).
+
+### 22. `replay` always returns exit code `0`, even on failure
+- **Where**: `cpp/replayer/src/replay.cpp` (lines 36–38)
+- **Severity**: Medium
+- **What's wrong**: `main()` calls `replayer.Run();` and ignores its `bool` return value, always returning `0`. Scripts or CI pipelines checking `$?` cannot detect failed replays (e.g., missing/corrupt MCAP files).
+- **Reproducer**: Run `replay /tmp/empty.mcap` with coordinator running (`REPLAY_EXIT=0` despite `LoadRecording` failing).
+
+### 23. `LaunchWithProcessForks` ignores `SIGTERM` & `CreateSublauncherProcess` ignores `readlink` errors
+- **Where**: `cpp/launch/src/launch.cpp` (lines 156–158, 233)
+- **Severity**: Medium
+- **What's wrong**:
+  1. `LaunchWithProcessForks` only installs a signal handler for `SIGINT`, not `SIGTERM`, so `kill <pid>` terminates the parent without forwarding a shutdown signal or waiting for children.
+  2. `readlink("/proc/self/exe", execv_target, sizeof(execv_target))` does not check for `-1` or truncation (`>= sizeof(execv_target)`).

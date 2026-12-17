@@ -173,3 +173,9 @@ TEST(TestLaunchDefinition, TestIncludes) {
 
 // TODO: there are a number of edge cases we should test here (that were hand tested instead), work more at filling them
 // out
+
+TEST(TestLaunchDefinition, NonexistentProcessFilterDoesNotThrow) {
+  LaunchContext ctx;
+  ctx.process_filter = "/does_not_exist";
+  EXPECT_NO_THROW(LaunchYamlDefinition(basic_definition, ctx));
+}
