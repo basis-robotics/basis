@@ -91,3 +91,38 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **Where**: `cpp/replayer/src/replayer.cpp` (lines 60, 76–78)
 - **Severity**: High
 - **What's wrong**: `mcap_reader.statistics()` returns `std::optional<mcap::Statistics>`, which is dereferenced unconditionally (`statistics->messageStartTime`). Additionally, `time_publisher` is advertised inside the channel loop (line 60) instead of once, leaving it null if there are 0 channels.
+
+### 12. `replay` CLI prints a raw pointer address on unknown arguments
+- **Where**: `cpp/replayer/src/replay_args.cpp` / `cpp/replayer/src/replay.cpp`
+- **Severity**: Low
+- **What's wrong**: Running `replay --input /tmp/does_not_exist.mcap` prints `Unknown argument: --input` followed by a raw pointer address (e.g. `0x564d23afab50`) with no trailing newline.
+
+### 13. `replay` loops forever waiting for coordinator before validating input file
+- **Where**: `cpp/replayer/src/replay.cpp` / `cpp/replayer/src/replayer.cpp`
+- **Severity**: Medium
+- **What's wrong**: Running `replay /tmp/empty.mcap` enters an infinite loop logging `No connection to the coordinator, waiting 1 second and trying again` instead of validating the `.mcap` file first and failing fast.
+
+### 14. `test_validate_unit.py` hardcodes `/basis/unit/schema.yaml`
+- **Where**: `python/unit/test_validate_unit.py` (line 8)
+- **Severity**: Low
+- **What's wrong**: `SCHEMA_PATH` is hardcoded to `/basis/unit/schema.yaml`, so `python3 -m unittest discover -s python/unit` fails with `FileNotFoundError` outside the Docker container.
+
+### 15. `Socket::Select` uses `FD_SET` without checking `fd < FD_SETSIZE`
+- **Where**: `cpp/core/networking/src/socket.cpp` (lines 37–57)
+- **Severity**: High
+- **What's wrong**: `FD_SET(fd, &fds)` is called without checking `fd < FD_SETSIZE` (1024 on Linux). If a process has >= 1024 open file descriptors, `FD_SET` writes out of bounds on the stack.
+
+### 16. `TcpSocket::Connect` leaks `addrinfo` on `socket()` failure
+- **Where**: `cpp/core/networking/src/socket.cpp` (lines 78–80)
+- **Severity**: Low
+- **What's wrong**: If `socket(...)` returns `-1`, `TcpSocket::Connect` returns an error without calling `freeaddrinfo(res)`.
+
+### 17. `generate_unit.py` generates invalid C++ identifiers for digit-prefixed topics
+- **Where**: `python/unit/generate_unit.py` (lines 69–73)
+- **Severity**: Low
+- **What's wrong**: `cpp_topic_name` strips non-alphanumeric characters and leading underscores, so a topic like `/1hz_clock` becomes `1hz_clock`, which is not a valid C++ identifier.
+
+### 18. `generate_unit.py` crashes with `ValueError` if `io['type']` lacks `:`
+- **Where**: `python/unit/generate_unit.py` (line 74)
+- **Severity**: Low
+- **What's wrong**: `type_serializer, cpp_type = io['type'].split(':', 1)` raises an unhandled `ValueError` if `io['type']` does not contain a colon.
