@@ -18,6 +18,8 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 10 | Replayer | `Replayer::OnRecordLoaded` crashes if a channel has no schema | High | — |
 | 11 | Replayer | `Replayer::Run` crashes if an MCAP file has no statistics record | High | — |
 | 12 | Replayer / CLI | `replay` prints a raw pointer address on unknown CLI arguments | Low | — |
+| 13 | Replayer / CLI | `replay` loops forever waiting for coordinator before validating input file | Medium | — |
+| 14 | Python / Tests | `test_validate_unit.py` hardcodes `/basis/unit/schema.yaml` | Low | `python3 -m unittest discover -s python/unit` |
 
 ---
 
