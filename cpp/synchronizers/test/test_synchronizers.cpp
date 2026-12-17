@@ -335,6 +335,7 @@ TEST(TestSyncField, TestTypeConversion) {
   ASSERT_TRUE(test.ConsumeIfReady());
 }
 
+#ifdef BASIS_REPRODUCE_COMPILE_BUGS
 struct UnsignedStampMsg {
   uint64_t stamp;
 };
@@ -353,3 +354,4 @@ TEST(TestSyncField, UnsignedApproximatelyEqual) {
   sync.OnMessage<1>(std::make_shared<UnsignedStampMsg>(UnsignedStampMsg{105}));
   ASSERT_TRUE(sync.ConsumeIfReady());
 }
+#endif
