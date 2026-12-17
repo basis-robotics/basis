@@ -20,6 +20,8 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 12 | Replayer / CLI | `replay` prints a raw pointer address on unknown CLI arguments | Low | — |
 | 13 | Replayer / CLI | `replay` loops forever waiting for coordinator before validating input file | Medium | — |
 | 14 | Python / Tests | `test_validate_unit.py` hardcodes `/basis/unit/schema.yaml` | Low | `python3 -m unittest discover -s python/unit` |
+| 15 | Networking | `Socket::Select` uses `FD_SET` without checking `fd < FD_SETSIZE` (stack overflow) | High | — |
+| 16 | Networking | `TcpSocket::Connect` leaks `addrinfo` (`freeaddrinfo`) on `socket()` failure | Low | — |
 
 ---
 
