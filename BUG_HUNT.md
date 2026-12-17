@@ -22,6 +22,8 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 14 | Python / Tests | `test_validate_unit.py` hardcodes `/basis/unit/schema.yaml` | Low | `python3 -m unittest discover -s python/unit` |
 | 15 | Networking | `Socket::Select` uses `FD_SET` without checking `fd < FD_SETSIZE` (stack overflow) | High | — |
 | 16 | Networking | `TcpSocket::Connect` leaks `addrinfo` (`freeaddrinfo`) on `socket()` failure | Low | — |
+| 17 | Python / Codegen | `generate_unit.py` generates invalid C++ identifiers for topics starting with a digit | Low | — |
+| 18 | Python / Codegen | `generate_unit.py` crashes with `ValueError` if `io['type']` lacks `:` | Low | — |
 
 ---
 
