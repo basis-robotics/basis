@@ -77,3 +77,22 @@ To avoid focusing only on the most obvious targets, we explore the codebase in r
   1. `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);` (line 47) ignores its return value. Any signal (`EINTR`) causes `SleepUntil` to return early.
   2. `Now()` (lines 23-24) calls `UsingSimulatedTime()` (reading `simulated_time_ns`) and then reads `simulated_time_ns` a second time. If another thread resets `simulated_time_ns` to `INVALID_NSECS` between the two atomic loads, `Now()` returns `INVALID_NSECS`.
 
+### 9. `Replayer::LoadRecording` Ignores `mcap_reader.open()` Failure
+- **Location**: `cpp/replayer/src/replayer.cpp:20-26`
+- **Severity**: Low (Misleading error / unnecessary `readSummary` call)
+- **Details**:
+  `auto status = mcap_reader.open(...)` is immediately overwritten by `status = mcap_reader.readSummary(...)` without checking if `open()` succeeded.
+
+### 10. `Replayer::OnRecordLoaded` Null Pointer Dereference on Missing Schema
+- **Location**: `cpp/replayer/src/replayer.cpp:35-37`
+- **Severity**: High (Crash / segfault on schemaless or malformed MCAP channels)
+- **Details**:
+  `mcap_reader.schema(channel->schemaId)` returns `nullptr` if `schemaId == 0` or the schema is missing, and `mcap_schema->name` dereferences it unconditionally.
+
+### 11. `Replayer::Run` Unchecked `std::optional` Dereference on `statistics()`
+- **Location**: `cpp/replayer/src/replayer.cpp:76-78`
+- **Severity**: High (Undefined behavior / crash on MCAP files without statistics)
+- **Details**:
+  `mcap_reader.statistics()` returns `std::optional<mcap::Statistics>`. Calling `statistics->messageStartTime` without checking `statistics.has_value()` is UB on MCAP files lacking a statistics record. Additionally, `time_publisher` is advertised inside the channel loop (line 60) rather than once, so an empty recording leaves `time_publisher` null.
+
+
