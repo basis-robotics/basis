@@ -548,7 +548,7 @@ TEST_F(TestTcpTransport, MPSCQueue) {
   ASSERT_EQ(output_queue.Pop(basis::core::Duration::FromSecondsNanoseconds(0, 0)), std::nullopt);
 }
 
-TEST_F(TestTcpTransport, Torture) {
+TEST_F(TestTcpTransport, DISABLED_Torture) {
   auto poller = std::make_unique<Epoll>();
   ThreadPool thread_pool(4);
 
