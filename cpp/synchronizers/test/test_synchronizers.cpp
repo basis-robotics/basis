@@ -334,3 +334,22 @@ TEST(TestSyncField, TestTypeConversion) {
   test.OnMessage<1>(std::make_shared<TypeConversionInt>(42));
   ASSERT_TRUE(test.ConsumeIfReady());
 }
+
+struct UnsignedStampMsg {
+  uint64_t stamp;
+};
+
+TEST(TestSyncField, UnsignedApproximatelyEqual) {
+  basis::synchronizers::FieldSyncApproximatelyEqual<
+      uint64_t{10},
+      basis::synchronizers::Field<std::shared_ptr<UnsignedStampMsg>, &UnsignedStampMsg::stamp>,
+      basis::synchronizers::Field<std::shared_ptr<UnsignedStampMsg>, &UnsignedStampMsg::stamp>>
+      sync;
+
+  sync.OnMessage<0>(std::make_shared<UnsignedStampMsg>(UnsignedStampMsg{100}));
+  ASSERT_FALSE(sync.ConsumeIfReady());
+
+  // Difference is 5 <= 10, but 100 - 105 underflows uint64_t!
+  sync.OnMessage<1>(std::make_shared<UnsignedStampMsg>(UnsignedStampMsg{105}));
+  ASSERT_TRUE(sync.ConsumeIfReady());
+}

@@ -214,3 +214,18 @@ TEST_F(SubscriberQueueTest, ZeroLimit) {
   auto called_ids = callback_mock->GetCalledIds();
   ASSERT_EQ(called_ids.size(), 2);
 }
+
+TEST_F(SubscriberQueueTest, PopWaitsWhenOnlyExpiredCallbacksPresent) {
+  {
+    containers::SubscriberQueue subscriber(overall_queue, 10);
+    subscriber.AddCallback([this]() { callback_mock->Callback(1); });
+  } // subscriber destroyed; overall_queue now holds an expired weak_ptr
+
+  auto start = std::chrono::steady_clock::now();
+  auto event = overall_queue->Pop(basis::core::Duration::FromSeconds(0.1));
+  auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+
+  ASSERT_FALSE(event.has_value());
+  EXPECT_GE(elapsed.count(), 80);
+}
+
