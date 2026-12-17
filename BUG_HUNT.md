@@ -30,6 +30,7 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 22 | Replayer / CLI | `replay` always exits `0` even when `Replayer::Run()` fails | Medium | `replay /tmp/empty.mcap` |
 | 23 | Launch | `LaunchWithProcessForks` ignores `SIGTERM`; `readlink` return unchecked | Medium | — |
 | 24 | Launch / CLI | `basis launch` crashes with `SIGABRT` on malformed YAML syntax | Medium | `basis launch --dry-run /tmp/bad.launch.yaml` |
+| 25 | CLI | `basis topic info` / `TopicCommand` returns `1` as `bool` (`true`), exiting `0` on errors | Low | `basis topic info /nonexistent` |
 
 ---
 
@@ -169,3 +170,9 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **Severity**: Medium
 - **What's wrong**: `ParseTemplatedLaunchDefinitionYAMLContents` does not catch `YAML::Exception` (or `inja::InjaError`), so a syntax error in a `.launch.yaml` file aborts the CLI (`EXIT=134`) with a full C++ stack trace instead of printing the parse error and returning `1`.
 - **Reproducer**: `basis launch --dry-run /tmp/bad.launch.yaml` with `groups:\n  bad: [\n`.
+
+### 25. `basis topic info` and `TopicCommand` return `1` from `bool` functions, exiting `0` on failure
+- **Where**: `cpp/cli/src/cli_topic.h` (lines 154, 229)
+- **Severity**: Low
+- **What's wrong**: `TopicInfoCommand::HandleArgs` and `TopicCommand::HandleArgs` both have return type `bool` (where `true` means success and `false` means failure), yet return `1` on error (`No publishers for topic ...` and timeout waiting for `NetworkInfo`). `1` implicitly converts to `true`, so `basis` exits with status `0` instead of `1`. Similarly, `PrintTopic` returns `void`, so `basis topic print /nonexistent` also exits `0`.
+- **Reproducer**: Run `basis topic info /nonexistent` with coordinator running (`EXIT=0`).
