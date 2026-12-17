@@ -229,3 +229,20 @@ TEST_F(SubscriberQueueTest, PopWaitsWhenOnlyExpiredCallbacksPresent) {
   EXPECT_GE(elapsed.count(), 80);
 }
 
+TEST_F(SubscriberQueueTest, ConsumedCallbackDoesNotRetainCapturedState) {
+  containers::SubscriberQueue subscriber(overall_queue, 10);
+  auto payload = std::make_shared<int>(42);
+  std::weak_ptr<int> weak_payload = payload;
+
+  subscriber.AddCallback([payload]() { (void)payload; });
+  payload.reset();
+
+  auto event = overall_queue->Pop();
+  ASSERT_TRUE(event.has_value());
+  (*event)();
+  event.reset();
+
+  // Consumed callback should not be retained by SubscriberQueue
+  EXPECT_TRUE(weak_payload.expired());
+}
+
