@@ -29,6 +29,7 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 21 | Launch / CLI | `basis launch --process <unknown>` crashes with `SIGABRT` (`std::out_of_range`) | Medium | `TestLaunchDefinition.NonexistentProcessFilterDoesNotThrow` |
 | 22 | Replayer / CLI | `replay` always exits `0` even when `Replayer::Run()` fails | Medium | `replay /tmp/empty.mcap` |
 | 23 | Launch | `LaunchWithProcessForks` ignores `SIGTERM`; `readlink` return unchecked | Medium | — |
+| 24 | Launch / CLI | `basis launch` crashes with `SIGABRT` on malformed YAML syntax | Medium | `basis launch --dry-run /tmp/bad.launch.yaml` |
 
 ---
 
@@ -162,3 +163,9 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **What's wrong**:
   1. `LaunchWithProcessForks` only installs a signal handler for `SIGINT`, not `SIGTERM`, so `kill <pid>` terminates the parent without forwarding a shutdown signal or waiting for children.
   2. `readlink("/proc/self/exe", execv_target, sizeof(execv_target))` does not check for `-1` or truncation (`>= sizeof(execv_target)`).
+
+### 24. `basis launch` crashes with `SIGABRT` on malformed YAML syntax
+- **Where**: `cpp/launch/src/launch_definition.cpp`
+- **Severity**: Medium
+- **What's wrong**: `ParseTemplatedLaunchDefinitionYAMLContents` does not catch `YAML::Exception` (or `inja::InjaError`), so a syntax error in a `.launch.yaml` file aborts the CLI (`EXIT=134`) with a full C++ stack trace instead of printing the parse error and returning `1`.
+- **Reproducer**: `basis launch --dry-run /tmp/bad.launch.yaml` with `groups:\n  bad: [\n`.
