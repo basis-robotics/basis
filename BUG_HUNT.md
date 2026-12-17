@@ -31,6 +31,11 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 23 | Launch | `LaunchWithProcessForks` ignores `SIGTERM`; `readlink` return unchecked | Medium | — |
 | 24 | Launch / CLI | `basis launch` crashes with `SIGABRT` on malformed YAML syntax | Medium | `basis launch --dry-run /tmp/bad.launch.yaml` |
 | 25 | CLI | `basis topic info` / `TopicCommand` returns `1` as `bool` (`true`), exiting `0` on errors | Low | `basis topic info /nonexistent` |
+| 26 | Python / Codegen | Generated `Base::cached_args` is `private` with no getter | Medium | — |
+| 27 | Python / Codegen | `generate_unit.py` crashes with `UndefinedError` if `cpp_includes` is omitted | Medium | `python/unit/test_generate_unit.py` |
+| 28 | Python / Codegen | `generate_unit.py` runs twice per invocation (missing `if __name__ == "__main__"`) | Low | `python/unit/test_generate_unit.py` |
+| 29 | Python / Codegen | Unescaped `help` string in `.unit.yaml` generates invalid C++ | Medium | `python/unit/test_generate_unit.py` |
+| 30 | Python / Codegen | Hyphenated `.unit.yaml` filenames generate invalid C++ (`namespace unit::my - unit`) | Low | `python/unit/test_generate_unit.py` |
 
 ---
 
@@ -176,3 +181,32 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **Severity**: Low
 - **What's wrong**: `TopicInfoCommand::HandleArgs` and `TopicCommand::HandleArgs` both have return type `bool` (where `true` means success and `false` means failure), yet return `1` on error (`No publishers for topic ...` and timeout waiting for `NetworkInfo`). `1` implicitly converts to `true`, so `basis` exits with status `0` instead of `1`. Similarly, `PrintTopic` returns `void`, so `basis topic print /nonexistent` also exits `0`.
 - **Reproducer**: Run `basis topic info /nonexistent` with coordinator running (`EXIT=0`).
+
+### 26. Generated `Base::cached_args` is `private` with no getter
+- **Where**: `python/unit/templates/unit_base.h.j2` (line 81)
+- **Severity**: Medium
+- **What's wrong**: The generated `Base` class stores `const unit::<name>::Args cached_args;` as `private` and provides no `GetArgs()` accessor. User unit classes inheriting from `Base` cannot read their own parsed `args` unless they manually duplicate them in their constructor.
+
+### 27. `generate_unit.py` crashes if `cpp_includes` is omitted
+- **Where**: `python/unit/templates/unit_base.h.j2` (line 10), `python/unit/generate_unit.py`
+- **Severity**: Medium
+- **What's wrong**: `unit/schema.yaml` does not require `cpp_includes`, but `unit_base.h.j2` iterates `{% for include in cpp_includes %}` under `jinja2.StrictUndefined`, crashing with `UndefinedError: 'cpp_includes' is undefined`.
+- **Reproducer**: `TestGenerateUnit.test_missing_cpp_includes` in `python/unit/test_generate_unit.py`.
+
+### 28. `generate_unit.py` executes twice on every invocation
+- **Where**: `python/unit/generate_unit.py` (lines 42, 160–168)
+- **Severity**: Low
+- **What's wrong**: `jinja2.PackageLoader("generate_unit")` imports `generate_unit` as a module while `generate_unit.py` is running as `__main__`. Because lines 160–168 are not guarded by `if __name__ == "__main__":`, the entire codegen and `clang-format` pass runs twice on every build.
+- **Reproducer**: `TestGenerateUnit.test_runs_once` in `python/unit/test_generate_unit.py`.
+
+### 29. Unescaped `help` string in `.unit.yaml` generates uncompilable C++
+- **Where**: `python/unit/templates/unit_base.cpp.j2` (line 12)
+- **Severity**: Medium
+- **What's wrong**: `help` is interpolated as `"{{argument.get('help')}}"` without `|tojson` or escaping. A `help` string containing `"` (e.g. `say "hello"`) generates `"say " hello ""`, which fails to compile.
+- **Reproducer**: `TestGenerateUnit.test_quotes_in_help` in `python/unit/test_generate_unit.py`.
+
+### 30. Hyphenated `.unit.yaml` filenames generate invalid C++ identifiers
+- **Where**: `python/unit/generate_unit.py` (line 29), `python/unit/templates/unit_base.h.j2`
+- **Severity**: Low
+- **What's wrong**: `unit_name = os.path.basename(unit_path).split(".")[0]` is used directly as a C++ namespace and class name, so `my-unit.unit.yaml` generates `namespace unit::my - unit {`.
+- **Reproducer**: `TestGenerateUnit.test_hyphenated_unit_name` in `python/unit/test_generate_unit.py`.
