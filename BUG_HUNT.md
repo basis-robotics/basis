@@ -57,3 +57,23 @@ To avoid focusing only on the most obvious targets, we explore the codebase in r
   };
   ```
   If `T1`/`T2` are unsigned (e.g., `uint64_t` nanosecond timestamps), `t1 - t2` wraps around on underflow when `t1 < t2`, and `std::abs` on unsigned types is ill-formed in standard C++.
+
+### 6. `SubscriberOverallQueue::Pop` Spurious Immediate Return on Expired Callbacks
+- **Location**: `cpp/core/containers/include/basis/core/containers/subscriber_callback_queue.h:20-38`
+- **Severity**: Medium (Busy-spin / missed wait timeout)
+- **Details**:
+  `cv.wait_for` only checks `!queue.empty()`. If `queue` contains only expired `std::weak_ptr`s (evicted by `SubscriberQueue::EnforceLimit()`), `Pop()` wakes up, drains the expired entries, and returns `std::nullopt` immediately without waiting for the remaining `sleep` duration, which can cause a busy-spin in callers.
+
+### 7. `SubscriberQueue::callbacks` Retains Consumed Callbacks & Moves Out of Shared `std::function`
+- **Location**: `cpp/core/containers/include/basis/core/containers/subscriber_callback_queue.h:28-31, 72-93`
+- **Severity**: Medium (Memory retention / moved-from `std::function` in shared ownership)
+- **Details**:
+  `SubscriberOverallQueue::Pop` locks `front` (`weak_ptr`), pops it from `overall_queue`, and does `return std::move(*front_ptr);`. However, `SubscriberQueue::callbacks` still holds a `std::shared_ptr` to that `std::function`, keeping up to `limit` already-consumed callbacks (and their captured message `shared_ptr`s) alive until `limit` new callbacks arrive.
+
+### 8. `MonotonicTime::SleepUntil` Ignores `EINTR` & `Now()` TOCTOU on `simulated_time_ns`
+- **Location**: `cpp/core/time/src/time.cpp:22-25, 45-48`
+- **Severity**: Medium (Premature wakeup on signals; race returning `INVALID_NSECS`)
+- **Details**:
+  1. `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);` (line 47) ignores its return value. Any signal (`EINTR`) causes `SleepUntil` to return early.
+  2. `Now()` (lines 23-24) calls `UsingSimulatedTime()` (reading `simulated_time_ns`) and then reads `simulated_time_ns` a second time. If another thread resets `simulated_time_ns` to `INVALID_NSECS` between the two atomic loads, `Now()` returns `INVALID_NSECS`.
+
