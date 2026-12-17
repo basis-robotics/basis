@@ -38,6 +38,11 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 30 | Python / Codegen | Hyphenated `.unit.yaml` filenames generate invalid C++ (`namespace unit::my - unit`) | Low | `python/unit/test_generate_unit.py` |
 | 31 | Launch / CLI | Omitting `type` on a launch `args` entry crashes with `SIGABRT` | Medium | `TestLaunchDefinition.MissingArgTypeDoesNotThrow` |
 | 32 | Launch / CLI | Setting both `optional: true` and `default:` in launch `args` crashes with `SIGABRT` | Medium | `TestLaunchDefinition.OptionalAndDefaultReturnsNullopt` |
+| 33 | Transport | `SubscriberBase` hardcodes `"127.0.0.1"` (no multi-host TCP pub/sub) | High | — |
+| 34 | Transport | `SubscriberBase` matches `inproc` by `getpid()` (breaks across containers) | Medium | — |
+| 35 | Transport | `SubscriberBase` never reconnects after a TCP disconnect | Medium | — |
+| 36 | Transport | `IncompleteMessagePacket` never validates magic bytes or `data_size` (up to 4GB alloc) | Medium | — |
+| 37 | Foxglove | `split_serializer_and_schema` mishandles missing `:`; channel removal logs `schema` | Low | — |
 
 ---
 
@@ -224,3 +229,30 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **Severity**: Medium
 - **What's wrong**: `if (optional && default_value)` logs `BASIS_LOG_FATAL(...)` but forgets to `return {};`. Execution continues into `argparse::Argument::present()` which throws `std::logic_error: Argument with default value always presents` (`EXIT=134`).
 - **Reproducer**: `TestLaunchDefinition.OptionalAndDefaultReturnsNullopt` in `cpp/launch/test/test_launch_definition.cpp`.
+
+### 33. `SubscriberBase` hardcodes `"127.0.0.1"` for TCP connections
+- **Where**: `cpp/core/transport/src/subscriber.cpp` (line 48)
+- **Severity**: High
+- **What's wrong**: `transport_subscriber->Connect("127.0.0.1", pub_transport_endpoint, publisher_id)` hardcodes localhost, making multi-machine TCP pub/sub impossible.
+
+### 34. `SubscriberBase` checks `inproc` identity using `getpid()` only
+- **Where**: `cpp/core/transport/src/subscriber.cpp` (line 37)
+- **Severity**: Medium
+- **What's wrong**: If a publisher and subscriber run in separate Docker containers or PID namespaces and happen to share the same PID (e.g., PID `1`), `SubscriberBase` treats the publisher as in-process and skips connecting over TCP.
+
+### 35. `SubscriberBase` never reconnects to a publisher after a TCP disconnect
+- **Where**: `cpp/core/transport/src/subscriber.cpp` (lines 24–31)
+- **Severity**: Medium
+- **What's wrong**: Disconnect handling is disabled (`#if 0`), so once `publisher_id` is in `publisher_id_to_transport_sub`, `HandlePublisherInfo` always `continue`s and never reconnects if the TCP connection drops.
+
+### 36. `IncompleteMessagePacket` does not validate `magic_version` or `data_size`
+- **Where**: `cpp/core/transport/include/basis/core/transport/transport.h` (lines 40–44)
+- **Severity**: Medium
+- **What's wrong**: After reading `sizeof(MessageHeader)` bytes, `AdvanceCounter` immediately allocates `header.data_size + sizeof(MessageHeader)` bytes without checking `magic_version` (`"BAS\0"`) or bounding `data_size`. Arbitrary TCP traffic (e.g., an HTTP request or port scan) can trigger up to a 4GB allocation per connection.
+
+### 37. `FoxgloveBridge` mishandles schema IDs without `:` and logs `schema` instead of `topic`
+- **Where**: `cpp/plugins/bridges/foxglove/src/foxglove_bridge.cpp` (lines 308–311, 354)
+- **Severity**: Low
+- **What's wrong**:
+  1. `split_serializer_and_schema` does `name.substr(pos + 1)` without checking `pos == std::string::npos`, returning the entire string as both serializer and schema name.
+  2. Line 354 logs `channelIt->second.schema` instead of `channelIt->second.topic` when removing a channel.
