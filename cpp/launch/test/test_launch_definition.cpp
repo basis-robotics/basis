@@ -179,3 +179,38 @@ TEST(TestLaunchDefinition, NonexistentProcessFilterDoesNotThrow) {
   ctx.process_filter = "/does_not_exist";
   EXPECT_NO_THROW(LaunchYamlDefinition(basic_definition, ctx));
 }
+
+TEST(TestLaunchDefinition, MissingArgTypeDoesNotThrow) {
+  const std::string launch_file = R"(
+args:
+  my_arg:
+    default: hello
+---
+groups:
+  g:
+    units:
+      u: {}
+)";
+  std::optional<LaunchDefinition> parsed;
+  EXPECT_NO_THROW(parsed = ParseTemplatedLaunchDefinitionYAMLContents(
+                      launch_file, basis::arguments::CommandLineTypes{}, default_parse_state));
+  EXPECT_FALSE(parsed.has_value());
+}
+
+TEST(TestLaunchDefinition, OptionalAndDefaultReturnsNullopt) {
+  const std::string launch_file = R"(
+args:
+  my_arg:
+    type: string
+    optional: true
+    default: hello
+---
+groups:
+  g:
+    units:
+      u: {}
+)";
+  auto parsed = ParseTemplatedLaunchDefinitionYAMLContents(
+      launch_file, basis::arguments::CommandLineTypes{}, default_parse_state);
+  EXPECT_FALSE(parsed.has_value());
+}

@@ -36,6 +36,8 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 28 | Python / Codegen | `generate_unit.py` runs twice per invocation (missing `if __name__ == "__main__"`) | Low | `python/unit/test_generate_unit.py` |
 | 29 | Python / Codegen | Unescaped `help` string in `.unit.yaml` generates invalid C++ | Medium | `python/unit/test_generate_unit.py` |
 | 30 | Python / Codegen | Hyphenated `.unit.yaml` filenames generate invalid C++ (`namespace unit::my - unit`) | Low | `python/unit/test_generate_unit.py` |
+| 31 | Launch / CLI | Omitting `type` on a launch `args` entry crashes with `SIGABRT` | Medium | `TestLaunchDefinition.MissingArgTypeDoesNotThrow` |
+| 32 | Launch / CLI | Setting both `optional: true` and `default:` in launch `args` crashes with `SIGABRT` | Medium | `TestLaunchDefinition.OptionalAndDefaultReturnsNullopt` |
 
 ---
 
@@ -210,3 +212,15 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **Severity**: Low
 - **What's wrong**: `unit_name = os.path.basename(unit_path).split(".")[0]` is used directly as a C++ namespace and class name, so `my-unit.unit.yaml` generates `namespace unit::my - unit {`.
 - **Reproducer**: `TestGenerateUnit.test_hyphenated_unit_name` in `python/unit/test_generate_unit.py`.
+
+### 31. Omitting `type` on a launch `args` entry crashes with `SIGABRT`
+- **Where**: `cpp/launch/src/launch_definition.cpp` (line 189)
+- **Severity**: Medium
+- **What's wrong**: `arg_yaml["type"].as<std::string>()` is called without checking `if (!arg_yaml["type"])` and outside a `try/catch`, throwing an uncaught `YAML::InvalidNode` (`EXIT=134`) instead of returning `{}`.
+- **Reproducer**: `TestLaunchDefinition.MissingArgTypeDoesNotThrow` in `cpp/launch/test/test_launch_definition.cpp`.
+
+### 32. Setting both `optional: true` and `default:` in launch `args` crashes with `SIGABRT`
+- **Where**: `cpp/launch/src/launch_definition.cpp` (lines 186–188)
+- **Severity**: Medium
+- **What's wrong**: `if (optional && default_value)` logs `BASIS_LOG_FATAL(...)` but forgets to `return {};`. Execution continues into `argparse::Argument::present()` which throws `std::logic_error: Argument with default value always presents` (`EXIT=134`).
+- **Reproducer**: `TestLaunchDefinition.OptionalAndDefaultReturnsNullopt` in `cpp/launch/test/test_launch_definition.cpp`.
