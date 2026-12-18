@@ -43,6 +43,22 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 | 35 | Transport | `SubscriberBase` never reconnects after a TCP disconnect | Medium | — |
 | 36 | Transport | `IncompleteMessagePacket` never validates magic bytes or `data_size` (up to 4GB alloc) | Medium | — |
 | 37 | Foxglove | `split_serializer_and_schema` mishandles missing `:`; channel removal logs `schema` | Low | — |
+| 38 | Recorder | `glob::GlobToRegex` compiles raw glob `pattern` instead of `regex_str` | High | — |
+| 39 | Recorder | `Recorder::Split` produces MCAP files missing all schemas and channels | High | — |
+| 40 | Recorder | `AsyncRecorder` data race between `WorkThread()` and `RegisterTopic()` | High | — |
+| 41 | Recorder | `Recorder::WriteMessage` crashes on unregistered or filtered-out topics | Medium | — |
+| 42 | Serialization | `ProtobufSerializer::LoadSchema` permanently caches failed schemas | Medium | — |
+| 43 | Serialization | `RosmsgSerializer::DumpMessageJSONString` dereferences null `parser` | High | — |
+| 44 | Serialization | `RosmsgSerializer` serialize/deserialize do not catch `StreamOverrunException` | Medium | — |
+| 45 | Replayer | `Replayer::Run` sorts by `LogTimeOrder` while pacing by `publishTime` | Low | — |
+| 46 | Coordinator | `Coordinator::Connection` calls `SetNonblocking()` on moved-from socket | High | — |
+| 47 | Coordinator | `CoordinatorConnector::Update` dereferences `DeserializeFromSpan` without null check | High | — |
+| 48 | TCP | `TcpPublisher::SetMaxQueueSize` data race on `senders` and `max_queue_size` | Medium | — |
+| 49 | Logging | `RecorderSink::sink_it_` stores wall-clock time as `MonotonicTime` | Low | — |
+| 50 | Launch | `LaunchProcessDefinition` hangs forever on reconnect; signal handlers installed too late | Medium | — |
+| 51 | CLI | `basis topic` subcommands index `publishers()[0]` without checking if empty | Medium | — |
+| 52 | CLI | `LoadPlugins` ignores `readlink("/proc/self/exe", ...)` return value | Low | — |
+| 53 | Unit | `Unit::WaitForCoordinatorConnection` has no stop token or timeout | Low | — |
 
 ---
 
@@ -256,3 +272,84 @@ This document tracks bugs and weaknesses found in the Basis codebase, ordered fr
 - **What's wrong**:
   1. `split_serializer_and_schema` does `name.substr(pos + 1)` without checking `pos == std::string::npos`, returning the entire string as both serializer and schema name.
   2. Line 354 logs `channelIt->second.schema` instead of `channelIt->second.topic` when removing a channel.
+
+### 38. `glob::GlobToRegex` compiles raw glob `pattern` instead of `regex_str`
+- **Where**: `cpp/recorder/include/basis/recorder/glob.h` (line 140)
+- **Severity**: High
+- **What's wrong**: After building the escaped ECMAScript regex in `regex_str`, line 140 returns `std::regex(pattern, std::regex::ECMAScript)`. Any glob such as `/*` or `/topic?` compiles the raw glob syntax instead of `regex_str`, throwing `std::regex_error` or matching the wrong topics.
+- **Reproducer**: Call `glob::GlobToRegex("/*")` (throws `std::regex_error`).
+
+### 39. `Recorder::Split` produces MCAP files missing all schemas and channels
+- **Where**: `cpp/recorder/src/recorder.cpp` (lines 12–16)
+- **Severity**: High
+- **What's wrong**: `Split(new_name)` calls `Stop()` then `Start(new_name)` without re-registering existing `schema_id_to_mcap_schema` and `topic_to_channel` entries into the new `mcap::McapWriter`. Calling `RegisterTopic()` again returns early from `topic_to_channel.find(topic)` (line 36), so subsequent `WriteMessage()` calls reference channel/schema IDs missing from the new file.
+
+### 40. `AsyncRecorder` data race between `WorkThread()` and `RegisterTopic()`
+- **Where**: `cpp/recorder/include/basis/recorder.h` (lines 132–136, 149, 155)
+- **Severity**: High
+- **What's wrong**: `RegisterTopic()` locks `mutex` before calling `recorder.RegisterTopic(...)` (mutating `topic_to_channel`, `schema_id_to_mcap_schema`, and `writer`), but `WorkThread()` calls `recorder.WriteMessage(...)` without acquiring `mutex`. Concurrent topic registration and message recording race on `std::unordered_map` and `mcap::McapWriter`.
+
+### 41. `Recorder::WriteMessage` crashes on unregistered or filtered-out topics
+- **Where**: `cpp/recorder/src/recorder.cpp` (line 21)
+- **Severity**: Medium
+- **What's wrong**: `msg.channelId = topic_to_channel.at(topic)->id;` does not check whether `topic` exists (throws `std::out_of_range`) or whether the `std::optional<mcap::Channel>` is engaged (filtered-out topics are stored as `std::nullopt` at line 49, so `->id` is UB/crash).
+
+### 42. `ProtobufSerializer::LoadSchema` permanently caches failed schemas
+- **Where**: `cpp/plugins/serialization/protobuf/include/basis/plugins/serialization/protobuf.h` (lines 121–130)
+- **Severity**: Medium
+- **What's wrong**: `known_schemas.insert(schema_name_str)` runs before `google::protobuf::TextFormat::Parse(&stream, &fdSet)`. If parsing fails and returns `false`, subsequent calls with the same `schema_name` (even with a valid schema) hit `known_schemas.contains(...)` and silently return `true` without adding the schema to `protoDb`.
+
+### 43. `RosmsgSerializer::DumpMessageJSONString` dereferences null `parser`
+- **Where**: `cpp/plugins/serialization/rosmsg/include/basis/plugins/serialization/rosmsg.h` (lines 65–66)
+- **Severity**: High
+- **What's wrong**: `auto parser = parser_collection.getParser(std::string(schema_name));` is immediately dereferenced (`parser->deserializeIntoJson(...)`) with no null check. Calling `DumpMessageJSONString` (or `DumpMessageString`) for an unregistered schema segfaults.
+
+### 44. `RosmsgSerializer` serialize/deserialize do not catch `StreamOverrunException`
+- **Where**: `cpp/plugins/serialization/rosmsg/include/basis/plugins/serialization/rosmsg.h` (lines 24–31, 38–47)
+- **Severity**: Medium
+- **What's wrong**: `ros::serialization::serialize` and `deserialize` throw `ros::serialization::StreamOverrunException` when the output buffer is too small or input bytes are truncated/corrupt. Neither function catches it, crashing the caller instead of returning `false` / `nullptr`.
+
+### 45. `Replayer::Run` sorts by `LogTimeOrder` while pacing by `publishTime`
+- **Where**: `cpp/replayer/src/replayer.cpp` (lines 81, 91)
+- **Severity**: Low
+- **What's wrong**: `readMessages` sorts by `LogTimeOrder`, but the pacing loop advances `now` using `message.message.publishTime`. When `publishTime` differs from `logTime` out of order, later messages with earlier `publishTime` are burst-replayed with wrong timestamps.
+
+### 46. `Coordinator::Connection` calls `SetNonblocking()` on a moved-from socket
+- **Where**: `cpp/core/coordinator/include/basis/core/coordinator.h` (line 59)
+- **Severity**: High
+- **What's wrong**: `Connection(core::networking::TcpSocket &&socket) : TcpSender(std::move(socket)) { socket.SetNonblocking(); }` moves `socket` into `TcpSender` before calling `SetNonblocking()`, so `fcntl` runs on `-1` and fails silently with `EBADF`. Every coordinator client connection remains blocking, allowing a stalled client to block `Coordinator::Update()` for the whole system.
+
+### 47. `CoordinatorConnector::Update` dereferences `DeserializeFromSpan` without null check
+- **Where**: `cpp/core/coordinator/include/basis/core/coordinator_connector.h` (lines 87–89)
+- **Severity**: High
+- **What's wrong**: `basis::DeserializeFromSpan<proto::CoordinatorMessage>(complete->GetPayload())` is immediately dereferenced via `message->PossibleMessages_case()` with no null check. Any corrupt or malformed message from the coordinator crashes the client.
+
+### 48. `TcpPublisher::SetMaxQueueSize` data race on `senders` and `max_queue_size`
+- **Where**: `cpp/plugins/transport/tcp/src/tcp.cpp` (lines 44, 87–92)
+- **Severity**: Medium
+- **What's wrong**: `TcpPublisher::SetMaxQueueSize` iterates `senders` without locking `senders_mutex`, racing with `CheckForNewSubscriptions()` (lines 105–107), which appends to `senders` under `senders_mutex`. Similarly, `TcpSender::SetMaxQueueSize` writes `max_queue_size` outside `send_mutex`, racing with `TcpSender::SendMessage` reading it under `send_mutex`.
+
+### 49. `RecorderSink::sink_it_` stores wall-clock time as `MonotonicTime`
+- **Where**: `cpp/core/logging/src/logging.cpp` (line 27)
+- **Severity**: Low
+- **What's wrong**: `spdlog`'s `msg.time` is a `system_clock` (wall-clock) timestamp, but `sink_it_` passes it directly into `basis::core::MonotonicTime::FromNanoseconds(...)`. Downstream `LogHandler` implementations receive Unix epoch timestamps labeled as monotonic time.
+
+### 50. `LaunchProcessDefinition` hangs forever on reconnect; signal handlers installed too late
+- **Where**: `cpp/launch/src/launch.cpp` (lines 296–305)
+- **Severity**: Medium
+- **What's wrong**: The `while (!system_coordinator_connector)` loop does not check `!global_stop`, and `InstallSignalHandler(SIGINT)` / `InstallSignalHandler(SIGHUP)` are only called after the loop exits. If the coordinator is unreachable, the child process loops indefinitely and ignores shutdown signals.
+
+### 51. `basis topic` subcommands index `publishers()[0]` without checking if empty
+- **Where**: `cpp/cli/src/cli_topic.h` (lines 22, 82, 133, 158)
+- **Severity**: Medium
+- **What's wrong**: `PrintTopic`, `RateTopic`, `TopicLsCommand::HandleArgs`, and `TopicInfoCommand::HandleArgs` index `publishers()[0]` without checking `!publishers().empty()`. If the coordinator reports a topic entry with zero publishers, the CLI hits out-of-bounds access.
+
+### 52. `LoadPlugins` ignores `readlink("/proc/self/exe", ...)` return value
+- **Where**: `cpp/cli/src/cli.cpp` (lines 74–75)
+- **Severity**: Low
+- **What's wrong**: `readlink("/proc/self/exe", buf, 1024)` does not check for `-1` or truncation (`>= 1024`). On failure or paths >= 1024 bytes, `search_path` is malformed or empty and binary-relative plugins fail to load.
+
+### 53. `Unit::WaitForCoordinatorConnection` has no stop token or timeout
+- **Where**: `cpp/unit/include/basis/unit.h` (lines 244–253)
+- **Severity**: Low
+- **What's wrong**: `while (!coordinator_connector)` retries every 1 second forever with no cancellation mechanism. Standalone units and launched unit threads block indefinitely if the coordinator is unreachable, which can also hang `UnitExecutor::~UnitExecutor()` on `thread.join()`.
